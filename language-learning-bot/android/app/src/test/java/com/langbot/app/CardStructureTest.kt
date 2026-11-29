@@ -423,22 +423,63 @@ class CardStructureTest {
     }
 
     @Test
-    fun a_voiced_example_plays_from_the_speaker_in_its_number_cell() {
+    fun a_voiced_example_plays_from_the_speaker_in_its_third_column() {
         /*
          * Владелец (21.11.2026) об озвучке примеров: «нажатие на таблицу
-         * открывает увеличение, поэтому нужен отдельный маленький 🔊 в ячейке
-         * с номером. Нажал — звучит эта строка» — «да». Значок — в той же
-         * ячейке номера, а не отдельной: окно увеличения ищет строку ровно из
-         * четырёх ячеек.
+         * открывает увеличение, поэтому нужен отдельный 🔊. Нажал — звучит эта
+         * строка». 29.11.2026: «кнопку звуков — в третью колонку» — там, в
+         * строке с текстом, было пусто: перевод идёт строкой ниже. Ячейка
+         * по-прежнему одна TextView: окно увеличения ищет строку из четырёх.
          */
         val a = open("reading_sound")
         val первая = строкиИзЧетырёх(extras(a)).first { r -> r.any { it.text.toString() == "יש זמן" } }
-        val номер = первая[0]
-        assertTrue("в ячейке номера нет 🔊: «${номер.text}»",
-            номер.text.contains("🔊") && номер.text.contains("1"))
-        номер.performClick()
+        assertEquals("номер без 🔊", "1", первая[0].text.toString())
+        val кнопка = первая[2]
+        assertEquals("в третьей колонке нет 🔊", "🔊", кнопка.text.toString())
+        кнопка.performClick()
         assertEquals("звучит не эта строка", "sounds/he/reading/hila/1.mp3", a.lastSentenceSoundForTest)
         assertNull("нажатие на 🔊 открыло увеличение вместо звука", a.cardZoomDialog)
+    }
+
+    @Test
+    fun the_speaker_plays_from_the_zoom_window_too() {
+        /*
+         * Владелец (29.11.2026): «можно ли её сделать нажимаемой в режиме
+         * увеличения?». Окно увеличения — рисунок карточки, кнопок в нём нет;
+         * нажатие в место 🔊 на рисунке должно сыграть ту же строку. Жмём
+         * настоящим касанием по экрану, через увеличение и сдвиг рисунка.
+         */
+        val a = open("reading_sound")
+        val первая = строкиИзЧетырёх(extras(a)).first { r -> r.any { it.text.toString() == "יש זמן" } }
+        val кнопка = первая[2]
+        // Нажатие по таблице (не по 🔊) открывает увеличение.
+        var блок: View = кнопка.parent as View
+        while (!блок.hasOnClickListeners()) блок = блок.parent as View
+        блок.performClick()
+        val dialog = a.cardZoomDialog!!
+        val box = dialog.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
+        val zoom = box.getChildAt(0) as ZoomImageView
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
+
+        // Середина 🔊 на рисунке → точка на экране окна.
+        var x = кнопка.width / 2f
+        var y = кнопка.height / 2f
+        var v: View = кнопка
+        while (v !== extras(a)) { x += v.left; y += v.top; v = v.parent as View }
+        val p = floatArrayOf(x, y)
+        zoom.imageMatrix.mapPoints(p)
+
+        val t = android.os.SystemClock.uptimeMillis()
+        zoom.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t,
+            android.view.MotionEvent.ACTION_DOWN, p[0], p[1], 0))
+        zoom.dispatchTouchEvent(android.view.MotionEvent.obtain(t, t + 50,
+            android.view.MotionEvent.ACTION_UP, p[0], p[1], 0))
+        // Одиночное нажатие подтверждается, когда прошло время двойного.
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(
+            android.view.ViewConfiguration.getDoubleTapTimeout() + 50L,
+            java.util.concurrent.TimeUnit.MILLISECONDS)
+        assertEquals("нажатие в окне увеличения не сыграло строку",
+            "sounds/he/reading/hila/1.mp3", a.lastSentenceSoundForTest)
     }
 
     @Test

@@ -38,6 +38,12 @@ class ZoomImageView(context: Context) : AppCompatImageView(context) {
     private var pendingLeftPx = 0
     private var pendingWidthPx = 0
 
+    /**
+     * Одиночное нажатие в координатах рисунка (до увеличения и сдвига).
+     * Возвращает true, если нажатие что-то сделало.
+     */
+    var onTapAt: ((Float, Float) -> Boolean)? = null
+
     init {
         scaleType = ScaleType.MATRIX
     }
@@ -64,6 +70,17 @@ class ZoomImageView(context: Context) : AppCompatImageView(context) {
                 clamp()
                 imageMatrix = drawMatrix
                 return true
+            }
+
+            // Одиночное нажатие — точкой рисунка, а не экрана: рисунок сдвинут
+            // и увеличен, и кнопки на нём стоят не там, где на карточке.
+            override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
+                val tap = onTapAt ?: return false
+                val inverse = Matrix()
+                if (!drawMatrix.invert(inverse)) return false
+                val p = floatArrayOf(e.x, e.y)
+                inverse.mapPoints(p)
+                return tap(p[0], p[1])
             }
 
             override fun onDoubleTap(e: MotionEvent): Boolean {

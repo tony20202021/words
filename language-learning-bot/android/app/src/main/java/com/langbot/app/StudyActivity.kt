@@ -268,6 +268,9 @@ class StudyActivity : AppCompatActivity() {
         /** Высота полос окна увеличения. */
         const val ZOOM_BAR_DP = 26
 
+        /** Метка кнопок звука, которые нажимаются и в окне увеличения. */
+        const val SOUND_CELL_TAG = "zoom-sound-cell"
+
         /** Цвет полос — цвет панели приложения: видно, что это часть программы. */
         const val ZOOM_BAR_COLOR = "#1565C0"
 
@@ -369,6 +372,20 @@ class StudyActivity : AppCompatActivity() {
         // Рамка — на время разворачивания, потом снимается.
         framed(box, Color.WHITE, resources.displayMetrics.density)
         val focus = from?.let { readableColumns(it, content) }
+        // В окне увеличения только рисунок, нажимать в нём нечего. Кнопки
+        // звука — исключение (владелец, 29.11.2026: «можно ли её сделать
+        // нажимаемой в режиме увеличения?»): запоминаем, где они на рисунке,
+        // и нажатие в это место жмёт настоящую кнопку карточки.
+        val soundCells = mutableListOf<Pair<android.graphics.Rect, View>>()
+        collectSoundCells(content) { cell ->
+            val x = leftWithin(cell, content)
+            val y = topWithin(cell, content)
+            soundCells += android.graphics.Rect(x, y, x + cell.width, y + cell.height) to cell
+        }
+        view.onTapAt = { x, y ->
+            soundCells.firstOrNull { it.first.contains(x.toInt(), y.toInt()) }
+                ?.second?.performClick() ?: false
+        }
         view.showDrawing(
             PictureDrawable(picture),
             focus?.first ?: from?.let { topWithin(it, content) } ?: 0,
@@ -447,6 +464,17 @@ class StudyActivity : AppCompatActivity() {
             if (found != null) return found
         }
         return null
+    }
+
+    /** Все видимые кнопки звука внутри view (по метке SOUND_CELL_TAG). */
+    private fun collectSoundCells(view: View, found: (View) -> Unit) {
+        if (view.visibility != View.VISIBLE) return
+        if (view.tag == SOUND_CELL_TAG && view.width > 0 && view.height > 0) {
+            found(view)
+            return
+        }
+        val group = view as? ViewGroup ?: return
+        for (i in 0 until group.childCount) collectSoundCells(group.getChildAt(i), found)
     }
 
     /** Насколько правее начала столбца стоит ячейка: сумма отступов по дереву. */
@@ -2657,7 +2685,7 @@ class StudyActivity : AppCompatActivity() {
      *
      * @param top    рисовать ли линию сверху (начало записи)
      * @param bottom рисовать ли линию снизу (конец записи)
-     * @param звук   озвучка примера; есть — под номером 🔊, нажатие звучит строкой
+     * @param звук   озвучка примера; есть — 🔊 в третьей колонке, нажатие звучит строкой
      */
     private fun readingLine(номер: String, текст: String, перевод: String, ipa: String,
                             top: Boolean, bottom: Boolean, звук: String = ""): LinearLayout {
@@ -2696,25 +2724,29 @@ class StudyActivity : AppCompatActivity() {
             return tv
         }
 
-        val tvНомер = if (звук.isBlank()) cell(номер, 15f, 1.5f, muted = true, single = true)
-        else cell("$номер\n🔊", 15f, 1.5f, muted = true).apply {
-            // Владелец (21.11.2026): нажатие на таблицу открывает увеличение,
-            // поэтому звук — отдельным 🔊 в ячейке номера. Ячейка остаётся
-            // одной TextView: окно увеличения ищет строку ровно из четырёх.
-            gravity = android.view.Gravity.CENTER_HORIZONTAL
-            contentDescription = "Озвучить пример $номер"
-            isClickable = true
-            setOnClickListener { playSentence(звук) }
-        }
+        val tvНомер = cell(номер, 15f, 1.5f, muted = true, single = true)
         // Текст: направление по первой сильной букве. Жёсткое RTL, как у
         // таблицы огласовок, для английского предложения унесло бы точку в
         // начало строки; здесь текст бывает и ивритский, и английский.
         val tvТекст = cell(текст, 20f, 3f)
         tvТекст.textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
         tvТекст.textAlignment = View.TEXT_ALIGNMENT_TEXT_START
-        val tvПеревод = cell(перевод, 15f, 3f)
-        tvПеревод.textDirection = View.TEXT_DIRECTION_LTR
-        tvПеревод.textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        val tvПеревод = if (звук.isBlank() || перевод.isNotBlank()) cell(перевод, 15f, 3f).apply {
+            textDirection = View.TEXT_DIRECTION_LTR
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        } else cell("🔊", 24f, 3f).apply {
+            // Владелец (29.11.2026): «кнопку звуков — в третью колонку».
+            // Раньше 🔊 стоял под номером, а третья колонка строки с текстом
+            // пустовала: перевод идёт строкой ниже. Здесь кнопка ещё и попадает
+            // в окно увеличения — оно наводится на вторую и третью колонки — и
+            // нажимается там (см. SOUND_CELL_TAG в openCardZoom). Ячейка
+            // остаётся одной TextView: окно увеличения ищет строку из четырёх.
+            gravity = Gravity.CENTER
+            contentDescription = "Озвучить пример $номер"
+            tag = SOUND_CELL_TAG
+            isClickable = true
+            setOnClickListener { playSentence(звук) }
+        }
         val tvТр = cell(if (ipa.isBlank()) "" else "[$ipa]", 15f, 2.5f, muted = true)
         tvТр.text = com.langbot.app.util.wholeWords(tvТр.text.toString())
         tvТр.textDirection = View.TEXT_DIRECTION_LTR

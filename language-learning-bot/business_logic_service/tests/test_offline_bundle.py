@@ -381,3 +381,41 @@ async def test_batch_without_an_active_session_is_harmless():
     ], api)
     assert res["acks"][0]["status"] == "ok"
 
+
+
+# ── плашки ответных карточек партии ──────────────────────────────────────────
+
+class TestBundleAnswerBadgesShowTheResult:
+    """Ответные карточки партии рисуются заранее, до ответа. Плашки на них
+    обязаны показывать результат ответа, а не состояние слова до него: после
+    «Неверно» висело зелёное «знал · 16д», после «Правильно» — прежние 4д."""
+
+    async def _unit(self, interval: int):
+        word = make_word(1)
+        word["user_word_data"] = {"score": 1, "check_interval": interval,
+                                  "is_skipped": False,
+                                  "next_check_date": "2020-01-01T00:00:00"}
+        api = make_mock_api(words=[word], settings={"random_pick_mode": False})
+        bundle = await build_bundle("u_badges", "lang1", api, limit=1)
+        return bundle["words"][0]
+
+    @pytest.mark.asyncio
+    async def test_wrong_answer_turns_both_badges_red_with_zero_interval(self):
+        badge = (await self._unit(16))["card_answer"]["meta"]["score_badge"]
+        assert badge["text"] == "✗ не знал"
+        assert badge["variant"] == "danger"
+        assert badge["new_interval"] == 0
+        assert badge["new_variant"] == "danger"
+
+    @pytest.mark.asyncio
+    async def test_right_answer_doubles_the_interval(self):
+        badge = (await self._unit(4))["card_known"]["meta"]["score_badge"]
+        assert badge["text"] == "✓ знал · 8д"
+        assert badge["new_interval"] == 8
+        assert badge["new_variant"] == "success"
+
+    @pytest.mark.asyncio
+    async def test_front_card_keeps_the_state_before_answer(self):
+        badge = (await self._unit(4))["card_front"]["meta"]["score_badge"]
+        assert badge["text"] == "✓ знал · 4д"
+        assert "new_interval" not in badge

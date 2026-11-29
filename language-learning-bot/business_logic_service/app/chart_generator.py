@@ -171,6 +171,10 @@ class ProgressChartGenerator:
         bins = []
         for bin_start in range(0, max_word, BIN_LEN):
             bin_end = bin_start + BIN_LEN
+            # Точку ставим в середину той части корзины, что видна на оси.
+            # Раньше она стояла на левом краю (0, 20, 40…), а ось начинается
+            # с единицы, — точка первой корзины срезалась наполовину.
+            bin_center = (max(bin_start, 1) + min(bin_end, max_word)) / 2
             bin_values = [x[1] for x in word_check_interval if bin_start <= x[0] < bin_end]
             bin_values_counts = Counter(bin_values)
             for value, count in bin_values_counts.items():
@@ -183,7 +187,7 @@ class ProgressChartGenerator:
                 # больше единицы падает с ValueError, и график «Интервалы
                 # повторения» не рисовался вовсе — 63 раза за девять дней.
                 bins.append({
-                    "x": bin_start, "y": value,
+                    "x": bin_center, "y": value,
                     "alpha": min(1.0, max(0.05, count / BIN_LEN)), "size": count * 3,
                 })
 

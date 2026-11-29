@@ -6,7 +6,7 @@ Clients (web, Telegram) render whatever this returns; they contain no display lo
 import json
 import random
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 from app.hint_constants import HINT_ORDER, HINT_SETTINGS_MAP, HINT_ICONS, HINT_TYPE_MAP
 
 
@@ -20,10 +20,6 @@ def build_card(session: Dict[str, Any], word: Dict[str, Any], show_answer: bool)
     is_skipped = uwd.get("is_skipped", False)
     score_changed = session.get("score_changed", False)
 
-    # for the badge use pre-answer values so it shows what the user knew before
-    badge_score = session.get("prev_score", score) if show_answer else score
-    badge_interval = session.get("prev_interval", interval) if show_answer else interval
-    badge_next_date = session.get("prev_next_check_date", next_check_date) if show_answer else next_check_date
     settings = session.get("settings") or {}
 
     all_sounds = _parse_sound_urls(word) if settings.get("show_sounds", True) else []
@@ -169,10 +165,14 @@ def build_card(session: Dict[str, Any], word: Dict[str, Any], show_answer: bool)
             "incorrect_count": session.get("incorrect_count", 0),
             "result_history": session.get("result_history", []),
             "pending_result": ("know" if session.get("score_changed") else "dont_know") if show_answer else None,
+            # После ответа обе плашки показывают его результат: первая —
+            # «знал»/«не знал», вторая — новую дату и интервал. Раньше первая
+            # держала состояние до ответа, а вторая пропадала при интервале 0,
+            # и после «Неверно» висело зелёное «знал · 16д».
             "score_badge": _score_badge(
-                badge_score, badge_interval, badge_next_date,
-                new_interval=interval if (show_answer and interval > 0) else 0,
-                new_next_date=next_check_date if (show_answer and interval > 0) else "",
+                score, interval, next_check_date,
+                new_interval=interval if show_answer else None,
+                new_next_date=next_check_date if show_answer else "",
                 new_score=score if show_answer else None,
             ),
             "language_name_ru": session.get("language_name_ru", ""),
@@ -657,7 +657,7 @@ def _buttons_after(is_skipped: bool, score_changed: bool, show_skip: bool = True
 # ── badge ─────────────────────────────────────────────────────────────────────
 
 def _score_badge(score: int, interval: int, next_check_date: str,
-                 new_interval: int = 0, new_next_date: str = "",
+                 new_interval: Optional[int] = None, new_next_date: str = "",
                  new_score: int = None) -> Dict[str, Any]:
     if score == 1:
         badge: Dict[str, Any] = {
@@ -669,7 +669,8 @@ def _score_badge(score: int, interval: int, next_check_date: str,
         badge = {"text": "✗ не знал", "variant": "danger", "next_date": ""}
     else:
         badge = {"text": "новое", "variant": "secondary", "next_date": ""}
-    if new_interval and new_next_date:
+    # Интервал 0 («снова сегодня») — тоже результат, плашку показываем.
+    if new_interval is not None and new_next_date:
         badge["new_interval"] = new_interval
         badge["new_next_date"] = new_next_date[:10]
         badge["new_variant"] = (

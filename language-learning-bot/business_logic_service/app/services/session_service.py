@@ -575,6 +575,20 @@ def bundle_size(settings: Optional[Dict[str, Any]]) -> int:
     return max(MIN_BUNDLE_SIZE, min(MAX_BUNDLE_SIZE, value))
 
 
+def _answered(word: Dict[str, Any], score: int,
+              settings: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Копия слова с user_word_data после ответа score — тем же расчётом,
+    что применит сервер, когда получит результат."""
+    from app.services.word_service import _calculate_update
+
+    uwd = dict(word.get("user_word_data") or {})
+    max_interval = int((settings or {}).get("max_check_interval", MAX_INTERVAL_DAYS))
+    tz_name, day_start = study_day_settings(settings)
+    uwd.update(_calculate_update(uwd, score, False, max_interval,
+                                 timezone=tz_name, day_start_hour=day_start))
+    return {**word, "user_word_data": uwd}
+
+
 # In-process idempotency guard for replayed offline results (bounded).
 _processed_event_ids: "set[str]" = set()
 
@@ -657,8 +671,11 @@ async def build_bundle(
             "word_id": wid,
             "word_number": w.get("word_number"),
             "card_front": build_card(ctx, w, False),
-            "card_answer": build_card(ctx, w, True),
-            "card_known": build_card(known_ctx, w, True),
+            # Ответные стороны рисуем по слову, к которому ответ уже применён.
+            # Иначе плашки показывали состояние до ответа: после «Неверно» —
+            # зелёное «знал · 16д», после «Правильно» — прежние 4д вместо 8.
+            "card_answer": build_card(ctx, _answered(w, 0, settings), True),
+            "card_known": build_card(known_ctx, _answered(w, 1, settings), True),
             "sounds": _parse_sound_urls(w),
         })
 

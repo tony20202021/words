@@ -220,15 +220,31 @@ class TestScoreBadge:
         card = build_card(make_session(), make_word(score=0), show_answer=False)
         assert card["meta"]["score_badge"]["variant"] == "danger"
 
-    def test_badge_shows_old_interval_after_know(self):
-        # word now has interval=8 (after update), but session stores prev_interval=4
+    def test_badge_shows_new_interval_after_know(self):
+        # После «Знаю» обе плашки — результат ответа: интервал удвоился 4 → 8.
         session = make_session(score_changed=True, prev_score=1, prev_interval=4,
                                prev_next_check_date="2026-01-01")
         word = make_word(score=1, interval=8, next_check_date="2026-01-09")
         card = build_card(session, word, show_answer=True)
         badge = card["meta"]["score_badge"]
-        assert "4" in badge["text"]
-        assert badge["next_date"] == "2026-01-01"
+        assert badge["text"] == "✓ знал · 8д"
+        assert badge["new_interval"] == 8
+        assert badge["new_next_date"] == "2026-01-09"
+        assert badge["new_variant"] == "success"
+
+    def test_badge_turns_red_after_wrong_answer_with_zero_interval(self):
+        # Слово знали на 16 дней, ответили неверно: интервал 0, снова сегодня.
+        # Обе плашки красные, вторая не пропадает из-за нулевого интервала.
+        session = make_session(score_changed=False, prev_score=1, prev_interval=16,
+                               prev_next_check_date="2026-11-22")
+        word = make_word(score=0, interval=0, next_check_date="2026-11-29T03:00:00")
+        card = build_card(session, word, show_answer=True)
+        badge = card["meta"]["score_badge"]
+        assert badge["text"] == "✗ не знал"
+        assert badge["variant"] == "danger"
+        assert badge["new_interval"] == 0
+        assert badge["new_next_date"] == "2026-11-29"
+        assert badge["new_variant"] == "danger"
 
     def test_badge_shows_old_state_when_was_unknown_before(self):
         # word was unknown (score=0) before show_answer; now it's score=0 after update — still danger
