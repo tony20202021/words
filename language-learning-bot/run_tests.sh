@@ -100,7 +100,7 @@ def setup_parser():
 # осознанно, вместе с новыми тестами.
 EXPECTED_MIN = {
     "bls": 492, "telegram": 261, "web": 219, "backend": 199, "common": 211,
-    "hebrew": 73, "android": 337, "tts": 24, "eng": 34, "reading": 61,
+    "hebrew": 73, "android": 337, "tts": 24, "eng": 34, "reading": 71,
 }
 
 

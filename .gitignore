@@ -106,10 +106,13 @@ words/data/eng_freq/*
 words/data/reading/*
 !words/data/reading/he/
 !words/data/reading/en/
+!words/data/reading/zh/
 words/data/reading/he/*
 words/data/reading/en/*
+words/data/reading/zh/*
 !words/data/reading/he/sentences.json
 !words/data/reading/en/sentences.json
+!words/data/reading/zh/sentences.json
 # Готовый словарь eng10k.json НЕ коммитится: три мегабайта, и он целиком
 # выводится из файлов выше одной командой build_dictionary.py. Хранить его
 # значит переписывать три мегабайта при каждой пересборке.

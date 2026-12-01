@@ -38,6 +38,12 @@ from pathlib import Path
     "en": [("gtts", "gtts", "en"),
            ("voice1", "edge", "en-US-AriaNeural"),
            ("voice2", "edge", "en-US-GuyNeural")],
+    # Китайский (01.12.2026): у слов голоса — склейки записанных слогов, для
+    # фразы они не годятся (нет связной речи и тонов в потоке). Поэтому три
+    # синтезатора: gTTS и два голоса Edge — женский и мужской, дикторские.
+    "zh": [("gtts", "gtts", "zh-CN"),
+           ("xiaoxiao", "edge", "zh-CN-XiaoxiaoNeural"),
+           ("yunyang", "edge", "zh-CN-YunyangNeural")],
 }
 
 

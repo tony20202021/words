@@ -35,7 +35,7 @@ from sounds import КОРЕНЬ, готовые                           # noqa
 from vocabulary import собрать                               # noqa: E402
 
 ДАННЫЕ = ТУТ.parents[0] / "data" / "reading"
-ЯЗЫКИ = {"en": "Английский", "he": "Иврит"}
+ЯЗЫКИ = {"en": "Английский", "he": "Иврит", "zh": "Китайский"}
 URL = os.getenv("MONGODB_URL", "mongodb://localhost:8527")
 DB_NAME = os.getenv("MONGODB_DB_NAME", "language_learning_bot")
 
