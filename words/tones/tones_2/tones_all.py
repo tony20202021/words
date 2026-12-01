@@ -6,6 +6,19 @@ import dragonmapper.transcriptions as dt
 from dragonmapper.transcriptions import accented_syllable_to_numbered, numbered_syllable_to_accented
 
 
+def word_syllables(word_foreign: str) -> list:
+    """Слоги слова со знаком тона, по чтению слова ЦЕЛИКОМ.
+
+    Каждый иероглиф отдельно читать нельзя: многочтение решается словом
+    (银行 — yín háng, а не yín xíng). Так было до 01.12.2026, и ошибка шла
+    и в группы тонов, и в саму транскрипцию.
+    """
+    out = lazy_pinyin(word_foreign, style=Style.TONE)
+    if len(out) != len(word_foreign):
+        out = [lazy_pinyin(c, style=Style.TONE)[0] for c in word_foreign]
+    return out
+
+
 def generate_all_tones(transcription: str):
     """
     Generate all 5 tones for pinyin syllable
@@ -62,18 +75,10 @@ if __name__ == "__main__":
         # if len(word_foreign) > 1:
         #     continue
         
-        for char in set(word_foreign):
-            transcriptions = lazy_pinyin(char, style=Style.TONE)
-            if len(transcriptions) > 1:
-                print(transcriptions)
-
-            if transcriptions:
-                for transcription in transcriptions:
-                    if transcription not in tones_dict:
-                        tones_dict[transcription] = []
-                    tones_dict[transcription].append(entry)
-            else:
-                print(f"char {char} has no tones")
+        for transcription in set(word_syllables(word_foreign)):
+            if transcription not in tones_dict:
+                tones_dict[transcription] = []
+            tones_dict[transcription].append(entry)
             
     print(f"tones_dict: {len(tones_dict)}")
     # print(tones_dict)
@@ -88,8 +93,8 @@ if __name__ == "__main__":
         word_transcription_formatted = []
         all_tones_word_formatted = []
 
-        for char in word_foreign:
-            char_transcriptions = lazy_pinyin(char, style=Style.TONE)
+        for char_syllable in word_syllables(word_foreign):
+            char_transcriptions = [char_syllable]
             if len(char_transcriptions) > 1:
                 word_transcription_formatted.append(f"({','.join(char_transcriptions)})")
             else:

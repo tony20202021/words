@@ -7,6 +7,20 @@ import tqdm
 import dragonmapper.transcriptions as dt
 from pypinyin import lazy_pinyin, Style
 
+
+def word_syllables(word_foreign: str) -> list:
+    """Слоги слова с тоном цифрой (нейтральный — 5).
+
+    Читаем слово ЦЕЛИКОМ: у pypinyin есть словарь фраз, и многочтение
+    решается по слову (银行 — yin2 hang2). Раньше брали каждый иероглиф
+    отдельно — и выходило yin2 xing2, 觉得 jue2 de2, 了解 le5 jie3.
+    """
+    out = lazy_pinyin(word_foreign, style=Style.TONE3, neutral_tone_with_five=True)
+    if len(out) != len(word_foreign):  # не иероглифы — по одному, как раньше
+        out = [lazy_pinyin(c, style=Style.TONE3, neutral_tone_with_five=True)[0]
+               for c in word_foreign]
+    return out
+
 from pydub import AudioSegment
 
 from gtts import gTTS
@@ -37,11 +51,7 @@ def combine_sounds(word_foreign: str, sounds_path: str, output_dir: str):
     chars_transcriptions_all = []
     all_found = True
 
-    for char in word_foreign:
-        char_transcription = lazy_pinyin(char, style=Style.TONE3)[0]
-        if char_transcription[-1] not in ['1', '2', '3', '4']:
-            char_transcription = char_transcription + '5'
-            
+    for char_transcription in word_syllables(word_foreign):
         chars_transcriptions_all.append(char_transcription)
 
         sound_file_name = os.path.join(sounds_path, f"{char_transcription}.mp3")
@@ -76,12 +86,7 @@ def generate_audio(text, output_file):
 def generate_sounds(word_foreign: str, output_dir: str):
     result = None
 
-    chars_toned_all = []
-    for char in word_foreign:
-        char_transcription = lazy_pinyin(char, style=Style.TONE3)[0]
-        if char_transcription[-1] not in ['1', '2', '3', '4']:
-            char_transcription = char_transcription + '5'
-        chars_toned_all.append(char_transcription)
+    chars_toned_all = word_syllables(word_foreign)
 
     new_name = os.path.join(output_dir, f"{'_'.join(chars_toned_all)}.mp3")
     result = generate_audio(word_foreign, new_name)
