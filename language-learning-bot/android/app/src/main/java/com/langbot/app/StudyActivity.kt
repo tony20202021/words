@@ -1116,6 +1116,12 @@ class StudyActivity : AppCompatActivity() {
      * событие из outbox, но не должен менять уже показанный прогресс. Пропуски
      * не считаются ни правильными ответами, ни ошибками.
      */
+    /** Тот же текст, что у card_builder.restart_notice_text на сервере. */
+    private fun restartNoticeText(incorrect: Int, limit: Int): String? =
+        if (limit <= 0 || incorrect < limit) null
+        else "⚠️ Ошибок в сессии: $incorrect, лимит: $limit. " +
+            "Рекомендуется перезапустить сессию и повторить слова с начала."
+
     private fun withOfflineProgress(card: Card): Card {
         val eng = offline
         // Ответы прошлых кругов в счёт не идут: перезапуск вывел их из партии,
@@ -1153,9 +1159,14 @@ class StudyActivity : AppCompatActivity() {
             pos >= total -> "(завершающее в текущей сессии: $pos)"
             else -> "(в сессии: $pos из $total)"
         }
-        return card.copy(meta = meta.copy(
+        val wrong = baseWrong + done.count { it == "dont_know" }
+        // Предупреждение о перезапуске — по счётчику ошибок, который растёт
+        // здесь, а не по замороженному в карточке на момент скачивания:
+        // иначе офлайн оно не появлялось бы никогда.
+        val notice = restartNoticeText(wrong, meta.restart_limit) ?: card.restart_notice
+        return card.copy(restart_notice = notice, meta = meta.copy(
             correct_count = baseCorrect + done.count { it == "know" },
-            incorrect_count = baseWrong + done.count { it == "dont_know" },
+            incorrect_count = wrong,
             result_history = baseHistory + done.filter { it != "skip" },
             session_pos = pos,
             session_counter_text = counter,
@@ -2557,7 +2568,7 @@ class StudyActivity : AppCompatActivity() {
         }
         for (row in rows) {
             table.addView(extraTableRow(row.foreign, row.ru, row.ipa, row.rank,
-                headerCell = false, studied = row.studied))
+                headerCell = row.heading, studied = row.studied))
         }
         val lp = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)

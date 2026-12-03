@@ -519,3 +519,55 @@ async def test_a_shared_topical_tag_does_not_remove_a_distractor():
     assert "w2" in [o["word_id"] for o in result["options"]], (
         "слово из тематического тега пропало из вариантов — "
         "фильтр отсеивает по любому тегу, а должен только по помеченным")
+
+
+# ── длина вариантов в алфавитных языках ──────────────────────────────────────
+
+from app.services.quiz_service import _letter_count  # noqa: E402
+
+
+def test_letter_count_ignores_vowel_points_and_stress():
+    """Огласовки и знак ударения длину слова для глаза не меняют."""
+    assert _letter_count("עֲדַיִין") == 5
+    assert _letter_count("עדיין") == 5
+    assert _letter_count("[ʔaˈdajin]") == 7
+
+
+def _hebrew_pool():
+    короткие = ["לה", "של", "עם", "זה", "גם", "כי", "לא", "את"]
+    длинные = ["לגבי", "אולי", "עכשיו", "תמיד", "מאוד"]
+    return [make_word(f"w{i}", w, f"перевод{i}", word_number=i + 1)
+            for i, w in enumerate(короткие + длинные)]
+
+
+@pytest.mark.asyncio
+async def test_hebrew_options_are_close_in_length():
+    """
+    Снимок владельца 03.12.2026: לה, של, עם, לגבי, עדיין — длинный вариант
+    среди двухбуквенных выдаёт себя видом кнопки. Близких по длине в словаре
+    хватает — значит все варианты должны быть близки по числу букв.
+    """
+    current = make_word("w0", "עֲדַיִין", "ещё", word_number=40)
+    settings = {"quiz_options_count": 5, "random_transcription": False, "random_sound": False}
+    session = make_session(words_studied=30, show_mode="translation", settings=settings)
+    for _ in range(20):
+        result = await generate_quiz_options(session, current, make_api_client(_hebrew_pool()))
+        assert result["target_modality"] == "foreign"
+        тексты = [o["target_text"] for o in result["options"]]
+        assert len(тексты) == 5, тексты
+        assert all(abs(_letter_count(t) - 5) <= 1 for t in тексты), тексты
+
+
+@pytest.mark.asyncio
+async def test_too_few_similar_words_still_fill_every_button():
+    """Похожих по длине не хватает — добираем из прочих, кнопок не меньше,
+    а единственный похожий по длине в выборе обязательно есть."""
+    current = make_word("w0", "עדיין", "ещё", word_number=40)
+    pool = [make_word(f"w{i}", w, f"перевод{i}", word_number=i + 1)
+            for i, w in enumerate(["לה", "של", "עם", "זה", "תמיד"])]
+    settings = {"quiz_options_count": 5, "random_transcription": False, "random_sound": False}
+    session = make_session(words_studied=30, show_mode="translation", settings=settings)
+    result = await generate_quiz_options(session, current, make_api_client(pool))
+    тексты = [o["target_text"] for o in result["options"]]
+    assert len(тексты) == 5, тексты
+    assert "תמיד" in тексты

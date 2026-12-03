@@ -334,7 +334,9 @@
             {% for row in item.rows %}
               {# Непройденное гасим, но оставляем: обрезка съедала у глагола
                  почти всю парадигму. #}
-              <tr{% if row.studied is defined and not row.studied %} class="table-secondary text-muted"{% endif %}>
+              {# heading — строка-заголовок внутри таблицы: иероглиф или тон в
+                 блоке тонов китайского. #}
+              <tr{% if row.heading %} class="table-light fw-semibold"{% elif row.studied is defined and not row.studied %} class="table-secondary text-muted"{% endif %}>
                 {# Номер вместо прежней пометки «[#28]»: та же колонка, что у
                    таблицы тега. Иврит крупнее — огласовка это мелкие знаки под
                    буквами, и в основном кегле её не разглядеть. #}

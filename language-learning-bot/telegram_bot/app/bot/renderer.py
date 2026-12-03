@@ -35,7 +35,12 @@ def _extra_text(item: Dict[str, Any]) -> str:
         # Непройденное — курсивом: заливки в Telegram нет, а отличать «уже
         # встречал» от «ещё не дошёл» нужно так же, как в таблицах остальных
         # клиентов. Строку не вырезаем: у глагола так пропадала вся парадигма.
-        out.append(f"<i>{line}</i>" if not row.get("studied", True) else line)
+        if row.get("heading"):
+            # Заголовок внутри блока (иероглиф, тон) — жирным: таблиц нет,
+            # и отделить группу от её строк больше нечем.
+            out.append(f"<b>{line}</b>")
+        else:
+            out.append(f"<i>{line}</i>" if not row.get("studied", True) else line)
     return "\n".join(p for p in out if p.strip())
 
 

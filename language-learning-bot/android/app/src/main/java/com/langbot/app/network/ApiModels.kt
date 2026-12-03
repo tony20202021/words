@@ -85,6 +85,9 @@ data class ExtraRow(
     // потерял остальные.
     val rank: Int? = null,
     val ipa: String = "",
+    // Строка-заголовок внутри таблицы: иероглиф или тон в блоке тонов
+    // китайского. Рисуется как шапка таблицы — серым фоном.
+    val heading: Boolean = false,
     // Озвучка примера для чтения (type="reading"): путь одного файла из
     // готовых голосов — сервер выбирает наугад. Пусто — 🔊 у строки нет.
     val sound: String = "",
@@ -141,6 +144,8 @@ data class CardMeta(
     val session_total: Int? = null,
     val correct_count: Int = 0,
     val incorrect_count: Int = 0,
+    // Лимит ошибок, после которого предлагается перезапустить сессию (0 — нет).
+    val restart_limit: Int = 0,
     val result_history: List<String> = emptyList(),
     val pending_result: String? = null,
     val score_badge: ScoreBadge? = null,

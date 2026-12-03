@@ -221,13 +221,14 @@ class TestScoreBadge:
         assert card["meta"]["score_badge"]["variant"] == "danger"
 
     def test_badge_shows_new_interval_after_know(self):
-        # После «Знаю» обе плашки — результат ответа: интервал удвоился 4 → 8.
+        # После «Знаю»: первая плашка — «знал» с прежним периодом, вторая —
+        # новый период. Владелец (03.12.2026): обе показывали одно и то же.
         session = make_session(score_changed=True, prev_score=1, prev_interval=4,
                                prev_next_check_date="2026-01-01")
         word = make_word(score=1, interval=8, next_check_date="2026-01-09")
         card = build_card(session, word, show_answer=True)
         badge = card["meta"]["score_badge"]
-        assert badge["text"] == "✓ знал · 8д"
+        assert badge["text"] == "✓ знал · 4д"
         assert badge["new_interval"] == 8
         assert badge["new_next_date"] == "2026-01-09"
         assert badge["new_variant"] == "success"
@@ -703,11 +704,13 @@ class TestRestartNotice:
         card = build_card(session, self._word_at_boundary(10), show_answer=False)
         assert card["restart_notice"] is None
 
-    def test_no_notice_when_word_below_studied_boundary(self):
-        """word_number < words_studied → still studying old words, no notice."""
+    def test_notice_shown_on_an_already_studied_word_too(self):
+        """Владелец (03.12.2026): «сейчас выдаётся только когда номер слова
+        больше сессии — надо всегда». Повторение пройденного — тоже."""
         session = self._session_at_limit(words_studied=50, incorrect=15, limit=10)
         card = build_card(session, self._word_at_boundary(word_number=5), show_answer=False)
-        assert card["restart_notice"] is None
+        assert card["restart_notice"] is not None
+        assert card["meta"]["restart_limit"] == 10
 
     def test_notice_also_shown_after_answer(self):
         """Notice shown both before and after answer."""
@@ -716,13 +719,9 @@ class TestRestartNotice:
         assert card["restart_notice"] is not None
         assert "Рекомендуется" in card["restart_notice"]
 
-    def test_no_notice_when_words_studied_zero(self):
-        """words_studied=0 means fresh start, boundary check skipped."""
-        s = make_session(incorrect=15, settings={"unknown_limit_new_words": 5})
-        s["words_studied"] = 0
-        w = make_word()
-        w["word_number"] = 1
-        card = build_card(s, w, show_answer=False)
+    def test_zero_limit_means_no_notice(self):
+        s = make_session(incorrect=15, settings={"unknown_limit_new_words": 0})
+        card = build_card(s, self._word_at_boundary(1), show_answer=False)
         assert card["restart_notice"] is None
 
     def test_notice_text_contains_counts(self):
@@ -743,59 +742,60 @@ class TestRestartNotice:
 
 class TestReferencesFiltering:
     """
-    Однокоренные больше НЕ обрезаются по прогрессу — строки дальше пройденного
-    остаются на месте и помечаются, а гасит их клиент.
-
-    Обрезка стоила слишком дорого: у «знаю» из двенадцати форм парадигмы на
-    экран попадала одна, у «хочу» — ни одной. Блок был, глагольной парадигмы в
-    нём не было. Класс оставлен под тем же именем, но проверяет обратное.
+    Владелец (03.12.2026): «после границы изученных слов таблица рисуется
+    серым — слишком много, убрать лишние вообще». Строки дальше пройденного
+    убираются. Граница — пройденное или номер самого слова, смотря что
+    дальше: иначе у нового слова пропадала бы его собственная строка (так
+    уже было, когда обрезали по одному счётчику).
     """
 
-    def _word_with_refs(self, refs: str):
-        w = make_word()
-        w["references"] = refs
-        return w
+    REFS = ("<b>ידע</b>: <i>слов: 3</i>\n"
+            "<i>[#5]</i>אָלֶף [a] пять\n"
+            "<i>[#100]</i>בֵּית [b] сто\n"
+            "<i>[#20]</i>גִּימֶל [g] двадцать")
 
-    def _rows(self, refs: str, studied: int):
+    def _items(self, refs: str, studied: int, number: int = 1):
         session = make_session(settings={"show_references": True})
         session["words_studied"] = studied
-        card = build_card(session, self._word_with_refs(refs), show_answer=True)
-        for item in card["extra_content"]:
-            if item["type"] == "extra" and item.get("group") == "references":
+        w = make_word()
+        w["references"] = refs
+        w["word_number"] = number
+        card = build_card(session, w, show_answer=True)
+        return [i for i in card["extra_content"] if i.get("group") == "references"]
+
+    def _rows(self, refs: str, studied: int, number: int = 1):
+        for item in self._items(refs, studied, number):
+            if item["type"] == "extra":
                 return item["rows"]
         return []
 
-    def test_every_line_survives_regardless_of_progress(self):
-        refs = ("<b>ידע</b>: <i>слов: 3</i>\n"
-                "<i>[#5]</i>אָלֶף [a] пять\n"
-                "<i>[#100]</i>בֵּית [b] сто\n"
-                "<i>[#20]</i>גִּימֶל [g] двадцать")
-        rows = self._rows(refs, studied=25)
+    def test_lines_beyond_progress_are_removed(self):
+        rows = self._rows(self.REFS, studied=25)
+        assert [r["rank"] for r in rows] == [5, 20]
+        # Оставшиеся помечены пройденными: без отметки клиент красит серым.
+        assert all(r["studied"] for r in rows)
+
+    def test_the_current_word_moves_the_boundary(self):
+        """Новое слово №100 при 25 пройденных: его строка и всё до неё — на месте."""
+        rows = self._rows(self.REFS, studied=25, number=100)
         assert [r["rank"] for r in rows] == [5, 100, 20]
 
-    def test_lines_beyond_progress_are_marked_not_removed(self):
-        refs = ("<b>ידע</b>: <i>слов: 3</i>\n"
-                "<i>[#5]</i>אָלֶף [a] пять\n"
-                "<i>[#100]</i>בֵּית [b] сто\n"
-                "<i>[#20]</i>גִּימֶל [g] двадцать")
-        rows = self._rows(refs, studied=25)
-        assert [(r["rank"], r["studied"]) for r in rows] == [(5, True), (100, False), (20, True)]
-
-    def test_a_block_of_only_unreached_words_still_appears(self):
-        """
-        Раньше такой блок исчезал целиком: все строки вырезались. Именно так и
-        пропадала парадигма у частотного глагола, все формы которого стоят
-        дальше по списку.
-        """
+    def test_a_block_with_nothing_left_is_not_shown(self):
         refs = "<b>ידע</b>: <i>слов: 1</i>\n<i>[#999]</i>תָּו [t] тысяча"
-        rows = self._rows(refs, studied=10)
-        assert [(r["rank"], r["studied"]) for r in rows] == [(999, False)]
+        assert self._items(refs, studied=10) == []
 
-    def test_zero_progress_marks_everything_studied(self):
-        """Счётчика ещё нет — гасить весь блок целиком незачем."""
+    def test_zero_progress_keeps_everything(self):
+        """Счётчика ещё нет — границы нет."""
         refs = "<b>ידע</b>: <i>слов: 1</i>\n<i>[#100]</i>בֵּית [b] сто"
         rows = self._rows(refs, studied=0)
-        assert all(r["studied"] for r in rows)
+        assert [r["rank"] for r in rows] == [100]
+
+
+def test_zh_tones_drop_words_beyond_progress_and_say_so():
+    rows = _zh_tone_rows(ТОНЫ_银行, "银行", limit=200)["rows"]
+    assert [r["rank"] for r in rows if not r.get("heading")] == [114]
+    # Под тоном никого не осталось — так и сказано, а не пустая шапка.
+    assert ("yín", "2-й тон — слов нет") in [(r["ipa"], r["ru"]) for r in rows if r.get("heading")]
 
 
 class TestSessionCounterMeta:
@@ -1357,27 +1357,14 @@ def _refs_rows(card):
     return []
 
 
-def test_the_whole_paradigm_is_shown_not_just_what_you_reached():
-    """
-    Раньше строки дальше прогресса вырезались, и от глагольной парадигмы почти
-    ничего не оставалось: у «знаю» из двенадцати форм видна была одна, у
-    «хочу» — ни одной. Парадигма существовала, но увидеть её было нельзя.
-    """
+def test_rows_beyond_progress_are_removed():
+    """Владелец (03.12.2026): непройденные не гасить, а убрать вовсе."""
     word = make_word()
     word["references"] = REFS
     session = make_session(show_answer=True, settings={"show_sounds": True, "show_references": True})
     session["words_studied"] = 100
     rows = _refs_rows(build_card(session, word, show_answer=True))
-    assert [r["rank"] for r in rows] == [54, 178, 330]
-
-
-def test_rows_beyond_progress_are_marked_instead_of_cut():
-    word = make_word()
-    word["references"] = REFS
-    session = make_session(show_answer=True, settings={"show_sounds": True, "show_references": True})
-    session["words_studied"] = 100
-    rows = _refs_rows(build_card(session, word, show_answer=True))
-    assert [(r["rank"], r["studied"]) for r in rows] == [(54, True), (178, False), (330, False)]
+    assert [(r["rank"], r["studied"]) for r in rows] == [(54, True)]
 
 
 def test_a_row_without_a_number_counts_as_studied():
@@ -1649,3 +1636,48 @@ def test_из_большого_запаса_показываются_тольк�
     assert len(rows) == 10, "пять предложений по две строки"
     тексты = {r["foreign"] for r in rows if r["foreign"]}
     assert len(тексты) == 5 and тексты <= {м["text"] for м in много}
+
+
+# ── тоны китайского: таблица, а не одна колонка ──────────────────────────────
+
+from app.services.card_builder import _zh_tone_rows, _is_zh_tones  # noqa: E402
+
+ТОНЫ_银行 = (
+    "0. <b>yin</b>: ---\n\n1. <b>yīn</b>\n<i>counts: 2</i>: \n"
+    " - [<i>114</i>] <b>因为</b> [yīn wèi]: потому что,  так как\n"
+    " - [<i>403</i>] <b>因</b> [yīn]: причина\n\n"
+    "2. <b>yín</b>: [<i>436</i>] <b>银行</b> [yín háng]: банк\n"
+    " \n0. <b>hang</b>: ---\n\n2. <b>háng</b>: [<i>436</i>] <b>银行</b> [yín háng]: банк")
+
+
+def test_zh_tones_split_into_number_word_transcription_translation():
+    """Владелец (03.12.2026): тоны шли одной колонкой. Каждое слово — своя
+    строка: номер, слово, транскрипция, перевод."""
+    rows = _zh_tone_rows(ТОНЫ_银行, "银行")["rows"]
+    слова = [r for r in rows if not r.get("heading")]
+    assert слова[0] == {"marker": "[#114]", "rank": 114, "foreign": "因为",
+                        "ipa": "yīn wèi", "ru": "потому что, так как"}
+    # Слово, записанное в строке тона, а не под ней, тоже своя строка.
+    assert {"rank": 436, "foreign": "银行", "ipa": "yín háng"}.items() <= слова[2].items()
+
+
+def test_zh_tones_have_heading_rows_for_character_and_tone():
+    rows = _zh_tone_rows(ТОНЫ_银行, "银行")["rows"]
+    заголовки = [(r["foreign"], r["ipa"], r["ru"]) for r in rows if r.get("heading")]
+    assert заголовки[:3] == [("银", "", ""), ("", "yin", "нейтральный тон — слов нет"),
+                             ("", "yīn", "1-й тон")]
+    assert ("行", "", "") in заголовки
+
+
+def test_old_masked_zh_tones_lose_only_the_stars():
+    """У слов после №1000 блок старый: без транскрипции, со звёздочками."""
+    text = ("4. <b>dà</b>\n<i>counts: 51</i>: \n - [<i>28</i>] <b>大</b>: большой\n"
+            " - [<i>1710</i>] <b>大大</b>: ***\n - ***")
+    rows = _zh_tone_rows(text, "大")["rows"]
+    assert [(r.get("rank"), r["foreign"], r["ru"]) for r in rows if not r.get("heading")] == \
+        [(28, "大", "большой"), (1710, "大大", "")]
+
+
+def test_hebrew_vowel_variants_are_not_taken_for_chinese_tones():
+    assert _is_zh_tones(ТОНЫ_银行)
+    assert not _is_zh_tones("<b>עם</b>: вариантов огласовки: 2\n - <b>עִם</b> [ʔim]: с")

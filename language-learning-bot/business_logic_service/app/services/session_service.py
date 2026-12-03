@@ -664,6 +664,9 @@ async def build_bundle(
         # засчитанное знакомым было нечем: слово уходило выученным, а интервал
         # повторения растягивался. Заранее отрисовать её дешевле, чем учить
         # телефон собирать карточки самому.
+        # Прежний период — для первой плашки ответной стороны (см. build_card).
+        # Из сессии его брать нельзя: там он от слова, отвеченного онлайн.
+        ctx["prev_interval"] = (w.get("user_word_data") or {}).get("check_interval", 0)
         known_ctx = dict(ctx)
         known_ctx["word_processed"] = True
         known_ctx["score_changed"] = True

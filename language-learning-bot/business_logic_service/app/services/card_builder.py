@@ -10,6 +10,16 @@ from typing import Any, Dict, List, Optional
 from app.hint_constants import HINT_ORDER, HINT_SETTINGS_MAP, HINT_ICONS, HINT_TYPE_MAP
 
 
+def restart_notice_text(incorrect: int, limit: int) -> Optional[str]:
+    """Предупреждение «перезапустите сессию». Офлайн его ставит приложение
+    по своему счётчику ошибок (лимит приходит в meta.restart_limit), и
+    текст там тот же — StudyActivity.restartNoticeText."""
+    if limit <= 0 or incorrect < limit:
+        return None
+    return (f"⚠️ Ошибок в сессии: {incorrect}, лимит: {limit}. "
+            "Рекомендуется перезапустить сессию и повторить слова с начала.")
+
+
 def build_card(session: Dict[str, Any], word: Dict[str, Any], show_answer: bool) -> Dict[str, Any]:
     """Build a display card for the current word + session state."""
     show_mode = session.get("show_mode", "foreign")
@@ -49,13 +59,12 @@ def build_card(session: Dict[str, Any], word: Dict[str, Any], show_answer: bool)
 
     unknown_limit = int(settings.get("unknown_limit_new_words", 10))
     word_number = (word or {}).get("word_number")
-    restart_notice = None
-    if (words_studied > 0 and word_number is not None and
-            word_number >= words_studied and
-            session.get("incorrect_count", 0) >= unknown_limit):
-        restart_notice = (f"⚠️ Ошибок в сессии: {session.get('incorrect_count', 0)}, "
-                          f"лимит: {unknown_limit}. "
-                          "Рекомендуется перезапустить сессию и повторить слова с начала.")
+    # Владелец (03.12.2026): «сейчас выдаётся только когда номер слова больше
+    # сессии — надо всегда». Раньше предупреждение показывалось лишь на новых
+    # словах (номер не меньше числа изученных); при повторении пройденного
+    # ошибки копились молча. Теперь — на любом слове, как только ошибок
+    # набралось до лимита.
+    restart_notice = restart_notice_text(session.get("incorrect_count", 0), unknown_limit)
 
     show_skip = settings.get("show_skip_button", True)
     if not show_answer:
@@ -163,14 +172,21 @@ def build_card(session: Dict[str, Any], word: Dict[str, Any], show_answer: bool)
             "new_word_label": "(новое слово, изучается первый раз)" if is_new_word else "",
             "correct_count": session.get("correct_count", 0),
             "incorrect_count": session.get("incorrect_count", 0),
+            # Офлайн счётчик ошибок растёт на телефоне, а карточки отрисованы
+            # заранее: предупреждение приложение ставит само по этому лимиту.
+            "restart_limit": unknown_limit,
             "result_history": session.get("result_history", []),
             "pending_result": ("know" if session.get("score_changed") else "dont_know") if show_answer else None,
-            # После ответа обе плашки показывают его результат: первая —
-            # «знал»/«не знал», вторая — новую дату и интервал. Раньше первая
-            # держала состояние до ответа, а вторая пропадала при интервале 0,
-            # и после «Неверно» висело зелёное «знал · 16д».
+            # После ответа: первая плашка — его результат («знал»/«не знал») с
+            # ПРЕЖНИМ периодом, вторая — новая дата и новый период. Владелец
+            # (03.12.2026): «должна быть одна со старым периодом повторения,
+            # другая с новым» — после «Знаю» обе показывали 2д. До 6.17 первая
+            # держала прежнее состояние целиком, и после «Неверно» висело
+            # зелёное «знал · 16д»; цвет и надпись — от ответа, число — прежнее.
             "score_badge": _score_badge(
-                score, interval, next_check_date,
+                score,
+                session.get("prev_interval", interval) if show_answer else interval,
+                next_check_date,
                 new_interval=interval if show_answer else None,
                 new_next_date=next_check_date if show_answer else "",
                 new_score=score if show_answer else None,
@@ -372,6 +388,129 @@ def _extra_rows(text: str) -> Dict[str, Any]:
             "header_ru": header_ru, "rows": rows}
 
 
+# Тоны китайского — свой формат (words/tones/tones_2/tones_all.py): по блоку
+# на иероглиф слова, в блоке по строке на каждый из пяти тонов его слога, под
+# тоном — слова с этим слогом:
+#
+#   0. <b>de</b>
+#   <i>counts: 4</i>:
+#    - [<i>1</i>] <b>的</b> [de]: притяжательная частица, ...
+#   1. <b>dē</b>: ---
+#   2. <b>dé</b>: [<i>35</i>] <b>得</b> [dé]: получать, ...
+#
+# Владелец (03.12.2026): «сейчас все в одной колонке, надо: номер, слово на
+# иностранном, транскрипция, перевод». Разборщик огласовок иврита (_TONE_ROW)
+# этот формат не узнавал, и каждая строка шла одной ячейкой.
+#
+# У слов после №1000 блок старый: без транскрипции, многосложные слова
+# замаскированы звёздочками («*答: ***») — разбираем и его, теряя только ***.
+_ZH_SYLLABLE = re.compile(r"^(\d)\.\s*<b>([^<]+)</b>\s*(?::\s*(.*))?$")
+_ZH_ENTRY = re.compile(
+    r"^-?\s*\[<i>(\d+)</i>\]\s*<b>([^<]+)</b>\s*(?:\[([^\]]*)\])?\s*:\s*(.*)$")
+_ZH_TONE_NAMES = {"0": "нейтральный тон", "1": "1-й тон", "2": "2-й тон",
+                  "3": "3-й тон", "4": "4-й тон"}
+
+
+def _is_zh_tones(text: str) -> bool:
+    """Узнаём формат по первой строке, а не по языку: так не зависим от
+    названия языка, которое правит админ."""
+    first = next((l.strip() for l in (text or "").split("\n") if l.strip()), "")
+    return bool(_ZH_SYLLABLE.match(first))
+
+
+def _zh_entry_row(m: "re.Match") -> Dict[str, Any]:
+    ru = m.group(4).strip()
+    return {"marker": f"[#{m.group(1)}]", "rank": int(m.group(1)),
+            "foreign": m.group(2).strip(), "ipa": (m.group(3) or "").strip(),
+            "ru": "" if ru == "***" else " ".join(ru.split())}
+
+
+def _zh_tone_rows(text: str, word_foreign: str,
+                  limit: Optional[int] = None) -> Dict[str, Any]:
+    """Тоны китайского -> {header, rows}: строки-заголовки (heading) для
+    иероглифа и тона, под ними строки слов в четырёх колонках.
+
+    limit — граница пройденного: слова дальше неё не показываются (см.
+    _visible_limit), а тон, под которым никого не осталось, помечается
+    «слов нет»."""
+    rows: List[Dict[str, Any]] = []
+    тон_строка: Optional[Dict[str, Any]] = None
+    под_тоном = 0
+
+    def закрыть_тон():
+        if тон_строка is not None and под_тоном == 0 and \
+                not тон_строка["ru"].endswith("слов нет"):
+            тон_строка["ru"] += " — слов нет"
+
+    def слово(e):
+        nonlocal под_тоном
+        row = _zh_entry_row(e)
+        if limit is not None and row["rank"] > limit:
+            return
+        rows.append(row)
+        под_тоном += 1
+
+    знаки = [c for c in (word_foreign or "")]
+    блок = -1
+    for raw in (text or "").split("\n"):
+        line = raw.strip()
+        if not line or re.match(r"^-?\s*\*+$", line) or line.startswith("<i>counts:"):
+            continue
+        m = _ZH_SYLLABLE.match(line)
+        if m:
+            закрыть_тон()
+            тон, слог, хвост = m.group(1), m.group(2).strip(), (m.group(3) or "").strip()
+            if тон == "0":
+                блок += 1
+                # Заголовок иероглифа — только у многосложных: у одного знака
+                # он повторял бы само слово карточки.
+                if len(знаки) > 1 and блок < len(знаки):
+                    rows.append({"marker": "", "rank": None, "foreign": знаки[блок],
+                                 "ipa": "", "ru": "", "heading": True})
+            пусто = хвост.startswith("---")
+            тон_строка = {"marker": "", "rank": None, "foreign": "", "ipa": слог,
+                          "ru": _ZH_TONE_NAMES.get(тон, f"{тон}-й тон")
+                          + (" — слов нет" if пусто else ""),
+                          "heading": True}
+            rows.append(тон_строка)
+            под_тоном = 0
+            e = _ZH_ENTRY.match(хвост) if хвост and not пусто else None
+            if e:
+                слово(e)
+            continue
+        e = _ZH_ENTRY.match(line)
+        if e:
+            слово(e)
+            continue
+        rows.append({"marker": "", "rank": None, "foreign": "", "ipa": "", "ru": line})
+    закрыть_тон()
+    return {"header": "", "header_foreign": "", "header_ru": "", "rows": rows}
+
+
+def _visible_limit(word: dict, words_studied: int) -> Optional[int]:
+    """Докуда показывать строки однокоренных и тонов.
+
+    Владелец (03.12.2026, снимок однокоренных 地: после 975 серые 1093, 1393,
+    1873…): «после границы изученных слов таблица рисуется серым — слишком
+    много, убрать лишние вообще». Раньше (до 6.20) непройденные гасились, а не
+    вырезались: когда их вырезали по одному счётчику, у нового слова пропадала
+    и его собственная строка, и почти вся парадигма. Поэтому граница —
+    пройденное ИЛИ номер самого слова карточки, смотря что дальше.
+    """
+    if words_studied <= 0:
+        return None
+    return max(words_studied, int((word or {}).get("word_number") or 0))
+
+
+def _drop_unstudied(parsed: Dict[str, Any], limit: Optional[int]) -> Dict[str, Any]:
+    """Строки с номером дальше границы убрать; без номера — оставить."""
+    if limit is None:
+        return parsed
+    rows = [r for r in parsed.get("rows") or []
+            if r.get("rank") is None or r["rank"] <= limit]
+    return {**parsed, "rows": rows}
+
+
 def _mark_studied(parsed: Dict[str, Any], words_studied: int) -> Dict[str, Any]:
     """Отметить строки, до которых человек ещё не дошёл.
 
@@ -425,19 +564,30 @@ def _add_after_answer(content: list, word: dict, settings: dict, extra: list,
         tones = word.get("tones", "")
         if tones.strip():
             extra.append({"type": "label", "text": _extra_label(language_ru, "tones"), "group": "tones"})
-            extra.append({"type": "extra", "text": tones, "group": "tones",
-                          **_extra_rows(tones)})
+            if _is_zh_tones(tones):
+                # Номера здесь есть — непройденные убираем, как у однокоренных.
+                parsed = _mark_studied(
+                    _zh_tone_rows(tones, word.get("word_foreign", ""),
+                                  _visible_limit(word, words_studied)), words_studied)
+            else:
+                parsed = _extra_rows(tones)
+            extra.append({"type": "extra", "text": tones, "group": "tones", **parsed})
     if settings.get("show_references") and (word.get("references") or "").strip():
-        # Однокоренные показываем целиком, а непройденные гасим — как в группах
-        # по тегам. Раньше строки дальше прогресса просто вырезались, и от
-        # глагольной парадигмы почти ничего не оставалось: у «знаю» из двенадцати
-        # форм на экран попадала одна, у «хочу» — ни одной. Парадигма была, но
-        # увидеть её было нельзя.
+        # Непройденные однокоренные не показываем (владелец, 03.12.2026), но
+        # граница — не только счётчик пройденного, а и номер самого слова
+        # (_visible_limit): раньше по одному счётчику у «знаю» из двенадцати
+        # форм на экран попадала одна, у «хочу» — ни одной.
         refs = word.get("references", "")
-        if refs.strip():
+        # studied проставляем и оставшимся: клиенты читают его отсутствие как
+        # «не пройдено» (в андроиде Gson даёт false) и красили бы всё серым.
+        все = _extra_rows(refs)
+        parsed = _mark_studied(_drop_unstudied(все, _visible_limit(word, words_studied)),
+                               words_studied)
+        # Блок, от которого после обрезки ничего не осталось, не показываем.
+        # Блок, где строк не было и до неё (не разобрался), — показываем текстом.
+        if parsed["rows"] or not все["rows"]:
             extra.append({"type": "label", "text": _extra_label(language_ru, "references"), "group": "references"})
-            extra.append({"type": "extra", "text": refs, "group": "references",
-                          **_mark_studied(_extra_rows(refs), words_studied)})
+            extra.append({"type": "extra", "text": refs, "group": "references", **parsed})
     if settings.get("show_radicals") and (word.get("radicals") or "").strip():
         extra.append({"type": "label", "text": _extra_label(language_ru, "radicals"), "group": "radicals"})
         extra.append({"type": "extra", "text": word.get("radicals"), "group": "radicals"})
@@ -661,7 +811,8 @@ def _score_badge(score: int, interval: int, next_check_date: str,
                  new_score: int = None) -> Dict[str, Any]:
     if score == 1:
         badge: Dict[str, Any] = {
-            "text": f"✓ знал · {interval}д",
+            # Без периода у нового слова: «знал · 0д» читалось бы как ошибка.
+            "text": f"✓ знал · {interval}д" if interval else "✓ знал",
             "variant": "success",
             "next_date": next_check_date[:10] if next_check_date else "",
         }

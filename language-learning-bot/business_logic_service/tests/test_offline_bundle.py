@@ -409,8 +409,10 @@ class TestBundleAnswerBadgesShowTheResult:
 
     @pytest.mark.asyncio
     async def test_right_answer_doubles_the_interval(self):
+        # Первая плашка — прежний период, вторая — новый (владелец 03.12.2026:
+        # «должна быть одна со старым периодом повторения, другая с новым»).
         badge = (await self._unit(4))["card_known"]["meta"]["score_badge"]
-        assert badge["text"] == "✓ знал · 8д"
+        assert badge["text"] == "✓ знал · 4д"
         assert badge["new_interval"] == 8
         assert badge["new_variant"] == "success"
 

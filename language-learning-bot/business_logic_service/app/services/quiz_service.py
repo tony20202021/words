@@ -54,6 +54,33 @@ def _is_cjk(text: str) -> bool:
     return any('一' <= c <= '\u9fff' for c in (text or ""))
 
 
+def _letter_count(text: str) -> int:
+    """Число букв: без огласовок, знаков ударения и долготы, скобок и пробелов.
+
+    Огласовки иврита после NFD — отдельные знаки (категория Mn), ˈ и ː —
+    модификаторы (Lm); ни то ни другое длину слова для глаза не меняет.
+    """
+    return sum(1 for c in unicodedata.normalize("NFD", text or "")
+               if unicodedata.category(c) in ("Lu", "Ll", "Lo"))
+
+
+def _letter_windows(letters: int) -> List[int]:
+    """Допуски по числу букв, от узкого к широкому.
+
+    Владелец (03.12.2026, снимок: לה, של, עם, לגבי, עדיין): «делали фильтр,
+    чтобы в пик-режиме количество букв в вариантах хотя бы примерно
+    совпадало». Делали — но по числу СЛОВ, и для иврита он не срабатывал
+    ни разу (см. apply_word_count_filter). Длинный вариант среди коротких
+    выдаёт себя сам: угадывают по виду кнопки, а не по слову.
+
+    Сначала берём близкие по длине, недобор добираем из пошире — и лишь
+    потом из любых, чтобы кнопок не стало меньше, чем просили.
+    """
+    узкий = max(1, round(letters * 0.2))
+    широкий = max(узкий + 1, round(letters * 0.4))
+    return [узкий, широкий]
+
+
 def _strip_tones(text: str) -> str:
     """Remove combining diacritical marks (tone marks) from pinyin/transcription text."""
     return ''.join(
@@ -151,6 +178,7 @@ def _collect_distractors(
     correct_meanings: Set[str],
     correct_tags: Optional[Set[str]] = None,
     unit_count_filter: Optional[int] = None,
+    letters_window: Optional[Tuple[int, int]] = None,
 ) -> List[Dict]:
     """
     Collect up to n distractors from candidates, preferring those that share
@@ -178,6 +206,10 @@ def _collect_distractors(
             continue
         if unit_count_filter is not None and _unit_count(text) != unit_count_filter:
             continue
+        if letters_window is not None:
+            букв, допуск = letters_window
+            if abs(_letter_count(text) - букв) > допуск:
+                continue
         entry = {"word_id": cid, "target_text": text, "is_correct": False}
         if _shares_units(text, correct_units, target_modality):
             shared.append(entry)
@@ -344,6 +376,10 @@ async def generate_quiz_options(
     apply_word_count_filter = (target_modality in ("foreign", "transcription")
                                and _is_cjk(correct_text))
     correct_word_count = _unit_count(correct_text) if apply_word_count_filter else 0
+    # Для алфавитных языков вместо числа слов сравниваем число букв.
+    apply_letter_filter = (target_modality in ("foreign", "transcription")
+                           and not _is_cjk(correct_text))
+    correct_letters = _letter_count(correct_text) if apply_letter_filter else 0
 
     # Shared-unit boost: prefer distractors sharing chars (CJK) or syllables (transcription)
     # with the correct answer — produces harder, more plausible questions.
@@ -360,7 +396,8 @@ async def generate_quiz_options(
 
     # Generate candidate word numbers using weighted sampling.
     # Fetch more candidates when unit-count filter or shared-unit boost is active.
-    has_strict_filter = apply_word_count_filter or bool(correct_units)
+    has_strict_filter = (apply_word_count_filter or bool(correct_letters)
+                         or bool(correct_units))
     fetch_multiplier = 12 if has_strict_filter else 4
     fetch_n = min(n_distractors * fetch_multiplier, words_studied - 1)
     fetch_n = max(fetch_n, n_distractors + 1)
@@ -396,30 +433,43 @@ async def generate_quiz_options(
                     candidates.append(w)
                     seen_ids.add(wid)
 
-    # Collect distractors: shared-unit candidates first, others fill remaining slots.
-    # Apply unit-count filter to avoid trivially-guessable options by word length.
     correct_meanings = meanings_of(word.get("translation") or "")
     correct_tags = interchangeable_tags(word)
-    distractors = _collect_distractors(
-        candidates, correct_id, correct_text, forbidden_ids,
-        n_distractors, target_modality, correct_units, correct_meanings,
-        correct_tags=correct_tags,
-        unit_count_filter=correct_word_count if apply_word_count_filter else None,
-    )
+    # Шаги от строгого к свободному. Недобор добирается следующим шагом, а
+    # уже взятые остаются: так самые похожие по длине идут первыми. Раньше
+    # добор только для китайского и целиком заменял отобранное. И ещё раньше
+    # он шёл лишь при падении ниже половины: три отвлекающих из пяти
+    # считались достаточными, и человек молча получал меньше кнопок.
+    шаги: List[Dict[str, Any]] = []
+    if apply_word_count_filter:
+        шаги.append({"unit_count_filter": correct_word_count})
+    if correct_letters:
+        шаги.extend({"letters_window": (correct_letters, д)}
+                    for д in _letter_windows(correct_letters))
+    шаги.append({})
 
-    # Недобор добираем без фильтра. Раньше это делалось только при падении ниже
-    # половины запрошенного: три отвлекающих из пяти считались достаточными, и
-    # человек молча получал меньше кнопок, чем просил в настройках.
-    if apply_word_count_filter and len(distractors) < n_distractors:
-        logger.info(
-            f"quiz: фильтр по числу единиц дал {len(distractors)} из {n_distractors} "
-            f"отвлекающих, добираем без него")
-        distractors = _collect_distractors(
+    distractors: List[Dict] = []
+    for шаг in шаги:
+        взяты = {d["word_id"] for d in distractors}
+        тексты = {d["target_text"] for d in distractors}
+        for d in _collect_distractors(
             candidates, correct_id, correct_text, forbidden_ids,
-            n_distractors, target_modality, correct_units, correct_meanings,
-            correct_tags=correct_tags,
-            unit_count_filter=None,
-        )
+            # С запасом на уже взятых: иначе шаг вернёт их же и ничего нового.
+            n_distractors + len(distractors), target_modality, correct_units,
+            correct_meanings, correct_tags=correct_tags, **шаг,
+        ):
+            if len(distractors) >= n_distractors:
+                break
+            if d["word_id"] in взяты or d["target_text"] in тексты:
+                continue
+            distractors.append(d)
+            взяты.add(d["word_id"])
+            тексты.add(d["target_text"])
+        if len(distractors) >= n_distractors:
+            break
+        if шаг:
+            logger.info(f"quiz: шаг {шаг} дал {len(distractors)} из "
+                        f"{n_distractors} отвлекающих, добираем шире")
 
     if not distractors:
         logger.info("quiz: no valid distractors found")
