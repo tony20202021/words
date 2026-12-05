@@ -402,7 +402,7 @@ class TestBundleAnswerBadgesShowTheResult:
     @pytest.mark.asyncio
     async def test_wrong_answer_turns_both_badges_red_with_zero_interval(self):
         badge = (await self._unit(16))["card_answer"]["meta"]["score_badge"]
-        assert badge["text"] == "✗ не знал"
+        assert badge["text"] == "✗ не знал · 16д"
         assert badge["variant"] == "danger"
         assert badge["new_interval"] == 0
         assert badge["new_variant"] == "danger"

@@ -571,3 +571,28 @@ async def test_too_few_similar_words_still_fill_every_button():
     тексты = [o["target_text"] for o in result["options"]]
     assert len(тексты) == 5, тексты
     assert "תמיד" in тексты
+
+
+@pytest.mark.asyncio
+async def test_chinese_transcription_options_have_the_same_syllable_count():
+    """
+    Владелец 05.12.2026: 自己 и варианты [yòu] [zì jǐ] [zhǒng] [zhe] [dàn].
+    Иероглифика определялась по тексту ответа, а транскрипция — латиница:
+    китайский сходил за алфавитный язык, и слоги не сравнивались.
+    """
+    def zh(i, f, tr, n):
+        return {"_id": f"w{i}", "word_number": n, "word_foreign": f,
+                "translation": f"перевод{i}", "transcription": tr,
+                "sounds": None, "tags": None, "user_word_data": {}}
+    current = zh(0, "自己", "zì jǐ", 41)
+    pool = [zh(1, "又", "yòu", 5), zh(2, "种", "zhǒng", 6), zh(3, "着", "zhe", 7),
+            zh(4, "但", "dàn", 8), zh(5, "现在", "xiàn zài", 9), zh(6, "问题", "wèn tí", 10),
+            zh(7, "朋友", "péng you", 11), zh(8, "时候", "shí hou", 12)]
+    settings = {"quiz_options_count": 5, "random_transcription": True, "random_sound": False}
+    session = make_session(words_studied=30, show_mode="foreign", settings=settings)
+    for _ in range(20):
+        result = await generate_quiz_options(session, current, make_api_client(pool))
+        if result["target_modality"] != "transcription":
+            continue
+        тексты = [o["target_text"] for o in result["options"]]
+        assert all(len(t.split()) == 2 for t in тексты), тексты

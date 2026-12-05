@@ -241,7 +241,8 @@ class TestScoreBadge:
         word = make_word(score=0, interval=0, next_check_date="2026-11-29T03:00:00")
         card = build_card(session, word, show_answer=True)
         badge = card["meta"]["score_badge"]
-        assert badge["text"] == "✗ не знал"
+        # Первая — прежний срок (16д), вторая — новый (0д).
+        assert badge["text"] == "✗ не знал · 16д"
         assert badge["variant"] == "danger"
         assert badge["new_interval"] == 0
         assert badge["new_next_date"] == "2026-11-29"
@@ -795,7 +796,9 @@ def test_zh_tones_drop_words_beyond_progress_and_say_so():
     rows = _zh_tone_rows(ТОНЫ_银行, "银行", limit=200)["rows"]
     assert [r["rank"] for r in rows if not r.get("heading")] == [114]
     # Под тоном никого не осталось — так и сказано, а не пустая шапка.
-    assert ("yín", "2-й тон — слов нет") in [(r["ipa"], r["ru"]) for r in rows if r.get("heading")]
+    # «слов нет» — в колонке слов (третьей), название тона остаётся чистым.
+    assert ("yín", "2-й тон", "слов нет") in [(r["ipa"], r["ru"], r["foreign"])
+                                              for r in rows if r.get("heading")]
 
 
 class TestSessionCounterMeta:
@@ -1664,7 +1667,7 @@ def test_zh_tones_split_into_number_word_transcription_translation():
 def test_zh_tones_have_heading_rows_for_character_and_tone():
     rows = _zh_tone_rows(ТОНЫ_银行, "银行")["rows"]
     заголовки = [(r["foreign"], r["ipa"], r["ru"]) for r in rows if r.get("heading")]
-    assert заголовки[:3] == [("银", "", ""), ("", "yin", "нейтральный тон — слов нет"),
+    assert заголовки[:3] == [("银", "", ""), ("слов нет", "yin", "нейтральный тон"),
                              ("", "yīn", "1-й тон")]
     assert ("行", "", "") in заголовки
 
@@ -1681,3 +1684,72 @@ def test_old_masked_zh_tones_lose_only_the_stars():
 def test_hebrew_vowel_variants_are_not_taken_for_chinese_tones():
     assert _is_zh_tones(ТОНЫ_银行)
     assert not _is_zh_tones("<b>עם</b>: вариантов огласовки: 2\n - <b>עִם</b> [ʔim]: с")
+
+
+def test_first_badge_shows_zero_previous_days_too():
+    """Владелец (05.12.2026, 什么: «✓ знал» без числа): «надо не просто знал,
+    а сколько дней было раньше» — и 0 тоже."""
+    session = make_session(score_changed=True, prev_score=0, prev_interval=0)
+    word = make_word(score=1, interval=1, next_check_date="2026-12-05")
+    badge = build_card(session, word, show_answer=True)["meta"]["score_badge"]
+    assert badge["text"] == "✓ знал · 0д"
+    assert badge["new_interval"] == 1
+
+    session = make_session(score_changed=False, prev_score=1, prev_interval=0)
+    word = make_word(score=0, interval=0, next_check_date="2026-12-05")
+    badge = build_card(session, word, show_answer=True)["meta"]["score_badge"]
+    assert badge["text"] == "✗ не знал · 0д"
+
+
+# ── ссылки: пустой блок без заголовка, свои иероглифы всегда ───────────────
+
+from app.services.card_builder import _drop_unstudied, _extra_rows, _own_characters  # noqa: E402
+
+ССЫЛКИ_问题 = ("<b>问</b>: <i>counts: 19</i>\n"
+               "<i>[#153]</i>问 [wèn] спрашивать\n"
+               "<i>[#721]</i>访问 [fǎng wèn] визит\n"
+               "<i>[#2470]</i>问道 [wèn dào] спрашивать дорогу\n"
+               "<b>题</b>: <i>counts: 13</i>\n"
+               "<i>[#1552]</i>标题 [biāo tí] заголовок\n"
+               "<i>[#1817]</i>题 [tí] тема, вопрос\n"
+               "<i>[#2053]</i>话题 [huà tí] тема")
+
+
+def test_block_with_every_word_cut_loses_its_header():
+    """Владелец (05.12.2026, 问题): «если все слова в разделе отфильтрованы по
+    номеру, то и заголовок не надо» — «题: counts: 13» висел без строк."""
+    rows = _drop_unstudied(_extra_rows(ССЫЛКИ_问题), 900)["rows"]
+    assert [r["rank"] for r in rows] == [153, 721]
+    assert not any(r.get("heading") for r in rows)
+
+
+def test_next_block_header_is_a_heading_row():
+    rows = _extra_rows(ССЫЛКИ_问题)["rows"]
+    шапки = [(r["foreign"], r["ru"]) for r in rows if r.get("heading")]
+    assert шапки == [("<b>题</b>", "counts: 13")]
+
+
+def test_own_single_characters_stay_beyond_progress():
+    """Одиночный 题 (№1817) у карточки 问题 виден всегда — понять слово по частям."""
+    keep = _own_characters({"word_foreign": "问题"})
+    assert keep == {"问", "题"}
+    rows = _drop_unstudied(_extra_rows(ССЫЛКИ_问题), 900, keep)["rows"]
+    assert [r["rank"] for r in rows if not r.get("heading")] == [153, 721, 1817]
+    assert ("<b>题</b>", "counts: 13") in [(r["foreign"], r["ru"]) for r in rows if r.get("heading")]
+
+
+def test_single_character_card_keeps_nothing_extra():
+    assert _own_characters({"word_foreign": "想"}) == set()
+
+
+def test_first_block_emptied_drops_main_header():
+    parsed = _drop_unstudied(_extra_rows(ССЫЛКИ_问题.replace("[#153]", "[#1653]")
+                                                 .replace("[#721]", "[#1721]")), 1600)
+    assert parsed["header"] == "" and parsed["header_foreign"] == ""
+    assert parsed["rows"][0].get("heading") and parsed["rows"][1]["rank"] == 1552
+
+
+def test_zh_tones_keep_own_characters():
+    rows = _zh_tone_rows(ТОНЫ_银行, "银行", limit=1, keep={"银", "行"})["rows"]
+    assert all(r["rank"] <= 1 or r["foreign"] in {"银", "行"}
+               for r in rows if not r.get("heading"))

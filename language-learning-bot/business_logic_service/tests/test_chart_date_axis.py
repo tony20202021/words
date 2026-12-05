@@ -158,3 +158,45 @@ def test_the_word_number_charts_are_numeric_too():
     import numpy as np
     bins = np.linspace(0, 9000, min(20, 9000) + 1)
     assert bins[1] - bins[0] == pytest.approx(450.0)
+
+
+# ── нулевые значения видны ────────────────────────────────────────────────────
+
+import pytest  # noqa: E402
+
+
+@pytest.mark.parametrize("limits", ["zero_max", "min_max"])
+def test_a_zero_value_sits_above_the_axis_line(limits):
+    """Владелец (05.12.2026, «Words new», max=0): «не видно нулевых значений,
+    нужно поднять чуть выше». Ось стояла ровно на нуле, и точка ложилась на
+    её линию. Теперь низ оси ниже нуля, а метка 0 остаётся."""
+    stats = [{"date": "2026-12-01T00:00:00", "words_new": 0},
+             {"date": "2026-12-02T00:00:00", "words_new": 0}]
+    fig = ProgressChartGenerator.counts_figure(stats, "words_new", "Words new", "max",
+                                               y_axis_limits=limits)
+    ax = fig.axes[0]
+    низ, верх = ax.get_ylim()
+    assert низ < 0 < верх
+    fig.canvas.draw()
+    assert 0 in [round(t) for t in ax.get_yticks() if низ <= t <= верх]
+
+
+def test_zero_based_axis_still_starts_from_zero_label():
+    stats = [{"date": "2026-12-01T00:00:00", "words_new": 0},
+             {"date": "2026-12-02T00:00:00", "words_new": 7}]
+    ax = ProgressChartGenerator.counts_figure(stats, "words_new", "т", "max",
+                                              y_axis_limits="zero_max").axes[0]
+    низ, верх = ax.get_ylim()
+    assert -1 < низ < 0 and 8 < верх < 9
+
+
+@pytest.mark.parametrize("limits", ["zero_max", "min_max"])
+def test_the_maximum_sits_below_the_top_frame(limits):
+    """Владелец (05.12.2026, «Words studied», last=1005): «здесь не видно
+    верхних значений, добавить отступ». Максимум не должен лежать на рамке."""
+    stats = [{"date": f"2026-11-{d:02d}T00:00:00", "words_studied": v}
+             for d, v in [(1, 360), (2, 700), (3, 1005), (4, 1005)]]
+    ax = ProgressChartGenerator.counts_figure(stats, "words_studied", "т", "last",
+                                              y_axis_limits=limits).axes[0]
+    низ, верх = ax.get_ylim()
+    assert верх - 1005 >= (верх - низ) * 0.04

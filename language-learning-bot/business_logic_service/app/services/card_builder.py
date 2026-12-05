@@ -383,7 +383,16 @@ def _extra_rows(text: str) -> Dict[str, Any]:
                 header_foreign = m.group(1)
                 header_ru = re.sub(r"</?i>", "", m.group(2)).strip()
         else:
-            rows.append({"marker": "", "foreign": "", "ipa": "", "ru": line.strip()})
+            # Заголовок следующего блока («<b>题</b>: <i>counts: 13</i>» у
+            # многосложного слова — по блоку на иероглиф) — такая же строка-
+            # шапка, как первый, а не текст в колонке перевода.
+            m = re.match(r"^(<b>.*?</b>)\s*:\s*(.*)$", line.strip())
+            if m:
+                rows.append({"marker": "", "rank": None, "foreign": m.group(1),
+                             "ipa": "", "ru": re.sub(r"</?i>", "", m.group(2)).strip(),
+                             "heading": True})
+            else:
+                rows.append({"marker": "", "foreign": "", "ipa": "", "ru": line.strip()})
     return {"header": header, "header_foreign": header_foreign,
             "header_ru": header_ru, "rows": rows}
 
@@ -426,26 +435,27 @@ def _zh_entry_row(m: "re.Match") -> Dict[str, Any]:
 
 
 def _zh_tone_rows(text: str, word_foreign: str,
-                  limit: Optional[int] = None) -> Dict[str, Any]:
+                  limit: Optional[int] = None,
+                  keep: Optional[set] = None) -> Dict[str, Any]:
     """Тоны китайского -> {header, rows}: строки-заголовки (heading) для
     иероглифа и тона, под ними строки слов в четырёх колонках.
 
     limit — граница пройденного: слова дальше неё не показываются (см.
     _visible_limit), а тон, под которым никого не осталось, помечается
-    «слов нет»."""
+    «слов нет» — в колонке слов (третьей), а не приписано к названию тона
+    (владелец, 05.12.2026: «слов нет — перенести в 3 колонку»)."""
     rows: List[Dict[str, Any]] = []
     тон_строка: Optional[Dict[str, Any]] = None
     под_тоном = 0
 
     def закрыть_тон():
-        if тон_строка is not None and под_тоном == 0 and \
-                not тон_строка["ru"].endswith("слов нет"):
-            тон_строка["ru"] += " — слов нет"
+        if тон_строка is not None and под_тоном == 0:
+            тон_строка["foreign"] = "слов нет"
 
     def слово(e):
         nonlocal под_тоном
         row = _zh_entry_row(e)
-        if limit is not None and row["rank"] > limit:
+        if limit is not None and row["rank"] > limit and row["foreign"] not in (keep or ()):
             return
         rows.append(row)
         под_тоном += 1
@@ -469,8 +479,7 @@ def _zh_tone_rows(text: str, word_foreign: str,
                                  "ipa": "", "ru": "", "heading": True})
             пусто = хвост.startswith("---")
             тон_строка = {"marker": "", "rank": None, "foreign": "", "ipa": слог,
-                          "ru": _ZH_TONE_NAMES.get(тон, f"{тон}-й тон")
-                          + (" — слов нет" if пусто else ""),
+                          "ru": _ZH_TONE_NAMES.get(тон, f"{тон}-й тон"),
                           "heading": True}
             rows.append(тон_строка)
             под_тоном = 0
@@ -502,13 +511,60 @@ def _visible_limit(word: dict, words_studied: int) -> Optional[int]:
     return max(words_studied, int((word or {}).get("word_number") or 0))
 
 
-def _drop_unstudied(parsed: Dict[str, Any], limit: Optional[int]) -> Dict[str, Any]:
-    """Строки с номером дальше границы убрать; без номера — оставить."""
+def _drop_unstudied(parsed: Dict[str, Any], limit: Optional[int],
+                    keep: Optional[set] = None) -> Dict[str, Any]:
+    """Строки с номером дальше границы убрать; без номера — оставить.
+
+    keep — слова, которые остаются при любом номере: одиночные иероглифы из
+    состава многосложного слова карточки (_own_characters).
+
+    Блок, у которого вырезаны все слова, уходит вместе с заголовком (владелец,
+    05.12.2026, карточка 问题: «если все слова в разделе отфильтрованы по
+    номеру, то и заголовок не надо» — под «题: counts: 13» не было ни строки).
+    """
     if limit is None:
         return parsed
-    rows = [r for r in parsed.get("rows") or []
-            if r.get("rank") is None or r["rank"] <= limit]
-    return {**parsed, "rows": rows}
+    keep = keep or set()
+
+    def видно(r):
+        return (r.get("rank") is None or r["rank"] <= limit
+                or _plain(r.get("foreign")) in keep)
+
+    # Блоки: первый — с заголовком в header, следующие — со строкой-шапкой.
+    блоки, шапка, строки = [], None, []
+    for r in parsed.get("rows") or []:
+        if r.get("heading"):
+            блоки.append((шапка, строки))
+            шапка, строки = r, []
+        else:
+            строки.append(r)
+    блоки.append((шапка, строки))
+
+    rows, итог = [], dict(parsed)
+    for i, (шапка, строки) in enumerate(блоки):
+        оставить = [r for r in строки if видно(r)]
+        пусто = bool(строки) and not оставить
+        if i == 0:
+            if пусто:
+                итог.update(header="", header_foreign="", header_ru="")
+        elif not пусто:
+            rows.append(шапка)
+        rows.extend(оставить)
+    итог["rows"] = rows
+    return итог
+
+
+def _plain(html: Optional[str]) -> str:
+    return re.sub(r"<[^>]+>", "", html or "").strip()
+
+
+def _own_characters(word: dict) -> set:
+    """Иероглифы многосложного слова карточки. Их одиночные слова показываются
+    всегда, дальше пройденного тоже: чтобы понимать слово по частям."""
+    знаки = (word or {}).get("word_foreign") or ""
+    if len(знаки) < 2 or not all('一' <= c <= '\u9fff' for c in знаки):
+        return set()
+    return set(знаки)
 
 
 def _mark_studied(parsed: Dict[str, Any], words_studied: int) -> Dict[str, Any]:
@@ -568,7 +624,8 @@ def _add_after_answer(content: list, word: dict, settings: dict, extra: list,
                 # Номера здесь есть — непройденные убираем, как у однокоренных.
                 parsed = _mark_studied(
                     _zh_tone_rows(tones, word.get("word_foreign", ""),
-                                  _visible_limit(word, words_studied)), words_studied)
+                                  _visible_limit(word, words_studied),
+                                  _own_characters(word)), words_studied)
             else:
                 parsed = _extra_rows(tones)
             extra.append({"type": "extra", "text": tones, "group": "tones", **parsed})
@@ -581,7 +638,8 @@ def _add_after_answer(content: list, word: dict, settings: dict, extra: list,
         # studied проставляем и оставшимся: клиенты читают его отсутствие как
         # «не пройдено» (в андроиде Gson даёт false) и красили бы всё серым.
         все = _extra_rows(refs)
-        parsed = _mark_studied(_drop_unstudied(все, _visible_limit(word, words_studied)),
+        parsed = _mark_studied(_drop_unstudied(все, _visible_limit(word, words_studied),
+                                               _own_characters(word)),
                                words_studied)
         # Блок, от которого после обрезки ничего не осталось, не показываем.
         # Блок, где строк не было и до неё (не разобрался), — показываем текстом.
@@ -811,13 +869,19 @@ def _score_badge(score: int, interval: int, next_check_date: str,
                  new_score: int = None) -> Dict[str, Any]:
     if score == 1:
         badge: Dict[str, Any] = {
-            # Без периода у нового слова: «знал · 0д» читалось бы как ошибка.
-            "text": f"✓ знал · {interval}д" if interval else "✓ знал",
+            # Число дней — всегда, и 0 тоже (владелец, 05.12.2026: «надо не
+            # просто знал, а сколько дней было раньше»).
+            "text": f"✓ знал · {interval}д",
             "variant": "success",
             "next_date": next_check_date[:10] if next_check_date else "",
         }
     elif score == 0:
-        badge = {"text": "✗ не знал", "variant": "danger", "next_date": ""}
+        # После ответа и здесь прежний период (владелец, 05.12.2026: «плашка
+        # предыдущего срока неправильная — показывает новый срок»), и 0 тоже.
+        # До ответа подпись прежняя.
+        после = new_interval is not None
+        badge = {"text": f"✗ не знал · {interval}д" if после else "✗ не знал",
+                 "variant": "danger", "next_date": ""}
     else:
         badge = {"text": "новое", "variant": "secondary", "next_date": ""}
     # Интервал 0 («снова сегодня») — тоже результат, плашку показываем.

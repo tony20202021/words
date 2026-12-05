@@ -22,6 +22,7 @@ from PIL import Image
 from typing import List, Dict, Tuple
 import numpy as np
 import datetime
+import math
 from app.logger import setup_logger
 
 
@@ -284,11 +285,21 @@ class ProgressChartGenerator:
         # день со значением 0, — крайними оказываются ВСЕ метки, и ось остаётся
         # вовсе без чисел. Читать такой график нельзя: точка есть, а величины нет.
         ax.yaxis.set_major_locator(MaxNLocator(integer=True))
-        if y_axis_limits == "zero_max" and counts:
-            ax.set_ylim(0, int(max(counts)) + 1)
-        elif counts:
-            y_min, y_max = ax.get_ylim()
-            ax.set_ylim(int(y_min), int(y_max) + 1)
+        if counts:
+            if y_axis_limits == "zero_max":
+                низ, верх = 0, int(max(counts)) + 1
+            else:
+                y_min, y_max = ax.get_ylim()
+                низ, верх = math.floor(y_min), int(y_max) + 1
+            # Низ оси — чуть ниже нижней метки. Владелец (05.12.2026): «не
+            # видно нулевых значений, нужно поднять чуть выше». Ось стояла
+            # ровно на нуле, и точка 0 ложилась на её линию — оставалась
+            # половинка маркера, а линия графика сливалась с осью. То же было
+            # и без «от нуля»: при одних нулях int() съедал отступ matplotlib.
+            # И верх — с тем же запасом (05.12.2026: «здесь не видно верхних
+            # значений, добавить отступ»): точка максимума ложилась на рамку.
+            запас = max(верх - низ, 1) * 0.05
+            ax.set_ylim(низ - запас, верх + запас)
 
         ax.grid(True, alpha=0.3)
         fig.tight_layout()

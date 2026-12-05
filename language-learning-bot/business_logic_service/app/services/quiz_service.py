@@ -373,12 +373,20 @@ async def generate_quiz_options(
     #
     # Поэтому проверяем не модальность, а само свойство: считаются ли единицы
     # посимвольно, то есть иероглифика ли это.
+    #
+    # Иероглифика ли — смотрим по САМОМУ СЛОВУ, а не по тексту ответа. Владелец
+    # (05.12.2026, 自己 и варианты [yòu] [zì jǐ] [zhǒng] [zhe] [dàn]): «делали
+    # проверку на одинаковое число слов и букв — почему опять разные». Ответ-
+    # транскрипция «[zì jǐ]» написан латиницей, и по нему китайский сходил за
+    # алфавитный язык: число слогов не сравнивалось вовсе, а фильтр по буквам
+    # пропускал односложные (zi ji — 4 буквы, zhong — 5).
+    иероглифика = _is_cjk((word or {}).get("word_foreign") or "") or _is_cjk(correct_text)
     apply_word_count_filter = (target_modality in ("foreign", "transcription")
-                               and _is_cjk(correct_text))
+                               and иероглифика)
     correct_word_count = _unit_count(correct_text) if apply_word_count_filter else 0
-    # Для алфавитных языков вместо числа слов сравниваем число букв.
+    # Для алфавитных языков вместо числа слогов сравниваем число букв.
     apply_letter_filter = (target_modality in ("foreign", "transcription")
-                           and not _is_cjk(correct_text))
+                           and not иероглифика)
     correct_letters = _letter_count(correct_text) if apply_letter_filter else 0
 
     # Shared-unit boost: prefer distractors sharing chars (CJK) or syllables (transcription)
