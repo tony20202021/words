@@ -166,7 +166,10 @@ class Проверка:
 
     def годится(self, файл: Path, текст: str):
         with self.замок:
-            слышно = self.asr.recognize(str(файл))
+            try:
+                слышно = self.asr.recognize(str(файл))
+            except Exception as e:          # редкий сбой распознавателя — вариант не принят
+                return False, f"ошибка ASR: {e}"
         return self.слоги(слышно) == self.слоги(текст), слышно
 
 
