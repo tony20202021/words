@@ -144,6 +144,18 @@ class StudyActivity : AppCompatActivity() {
         private set
 
     companion object {
+        /**
+         * Текст плашки офлайна. «Можно продолжать» — только когда на экране
+         * есть карточка с кнопками. Владелец (06.12.2026): «при самом первом
+         * открытии сессии экран слова ещё совсем пустой, но сообщение
+         * подписано — можно нажимать; добавить проверку, что действительно
+         * есть что нажимать».
+         */
+        fun offlineBannerText(pending: Int, syncFailed: Boolean, canAnswer: Boolean): String =
+            if (syncFailed) "📴 Офлайн — результаты сохраняются локально ($pending) и отправятся при подключении"
+            else "🔄 Результаты сохранены на телефоне ($pending). Синхронизация в фоне" +
+                 if (canAnswer) " — можно продолжать." else "…"
+
         /** Сколько слов в офлайн-партии, если настройка не задана. */
         const val DEFAULT_BUNDLE_SIZE = 100
 
@@ -1057,6 +1069,7 @@ class StudyActivity : AppCompatActivity() {
                 syncOnline = after.isEmpty()
                 if (syncOnline) {
                     syncFailed = false
+                    offlineBannerShown = false
                     binding.staleNotice.visibility = View.GONE
                     // На границе кеша новой карточки ещё нет. Только здесь
                     // допускается загрузка следующей партии из сети.
@@ -1215,16 +1228,22 @@ class StudyActivity : AppCompatActivity() {
         box.visibility = View.VISIBLE
     }
 
-    private fun showOfflineBanner() {
+    /** Плашка офлайна/синхронизации сейчас на экране (её текст зависит от карточки). */
+    private var offlineBannerShown = false
+
+    @androidx.annotation.VisibleForTesting
+    internal fun showOfflineBanner() {
         val pending = OfflineCache.loadOutbox().count { it.userId == userId && it.languageId == languageId }
         if (!syncFailed && pending == 0) {
+            offlineBannerShown = false
             binding.staleNotice.visibility = View.GONE
             return
         }
+        offlineBannerShown = true
         // Без ссылки вовсе: сообщение об офлайне ничего не советует перезапускать.
         showNotice(binding.staleNotice, binding.tvStaleSession, binding.linkRestartStale,
-                   if (syncFailed) "📴 Офлайн — результаты сохраняются локально ($pending) и отправятся при подключении"
-                   else "🔄 Результаты сохранены на телефоне ($pending). Синхронизация в фоне — можно продолжать.",
+                   offlineBannerText(pending, syncFailed,
+                                     canAnswer = currentCard?.buttons?.isNotEmpty() == true),
                    phrase = null)
     }
 
@@ -1233,6 +1252,7 @@ class StudyActivity : AppCompatActivity() {
         flushOutboxInBackground()
         showAllDone(offline = true)
         // Карточка уже говорит всё; плашка сверху повторяла бы её слово в слово.
+        offlineBannerShown = false
         binding.staleNotice.visibility = View.GONE
     }
 
@@ -1241,11 +1261,13 @@ class StudyActivity : AppCompatActivity() {
         sessionId = resp.session_id
         if (resp.session_stale) {
             // Плашка сама предлагает начать заново — эти слова и есть ссылка.
+            offlineBannerShown = false
             showNotice(binding.staleNotice, binding.tvStaleSession, binding.linkRestartStale,
                        "⏰ Сессия устарела — вы давно не занимались. "
                        + "Можно продолжить или начать заново.",
                        phrase = "начать заново")
         } else {
+            offlineBannerShown = false
             binding.staleNotice.visibility = View.GONE
         }
         val card = resp.card
@@ -1264,6 +1286,9 @@ class StudyActivity : AppCompatActivity() {
     private fun renderCard(card: Card) {
         val renderGeneration = ++cardRenderGeneration
         currentCard = card
+        // Плашка синхронизации, показанная над пустым экраном, теперь может
+        // сказать «можно продолжать» — пересобираем её текст.
+        if (offlineBannerShown && binding.staleNotice.visibility == View.VISIBLE) showOfflineBanner()
         val meta = card.meta
         if (meta.word_id.isNotEmpty()) lastWordId = meta.word_id
         // Пока мы в сети, запоминаем счётчики: с них продолжит офлайн.

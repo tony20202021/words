@@ -168,7 +168,7 @@ class TestNotices:
         assert notices == []
         badge = card["meta"]["score_badge"]
         assert badge.get("new_interval") == 7
-        assert badge.get("new_next_date") == "2026-06-02"
+        assert badge.get("new_next_date") == "06-02"
 
     def test_previous_interval_lives_in_the_badge_not_in_a_notice(self):
         """
@@ -230,7 +230,7 @@ class TestScoreBadge:
         badge = card["meta"]["score_badge"]
         assert badge["text"] == "✓ знал · 4д"
         assert badge["new_interval"] == 8
-        assert badge["new_next_date"] == "2026-01-09"
+        assert badge["new_next_date"] == "01-09"
         assert badge["new_variant"] == "success"
 
     def test_badge_turns_red_after_wrong_answer_with_zero_interval(self):
@@ -246,7 +246,7 @@ class TestScoreBadge:
         assert badge["text"] == "✓ знал · 16д"
         assert badge["variant"] == "success"
         assert badge["new_interval"] == 0
-        assert badge["new_next_date"] == "2026-11-29"
+        assert badge["new_next_date"] == "11-29"
         assert badge["new_variant"] == "danger"
 
     def test_badge_shows_old_state_when_was_unknown_before(self):
@@ -1693,7 +1693,7 @@ def test_first_badge_shows_zero_previous_days_too():
     session = make_session(score_changed=True, prev_score=0, prev_interval=0)
     word = make_word(score=1, interval=1, next_check_date="2026-12-05")
     badge = build_card(session, word, show_answer=True)["meta"]["score_badge"]
-    assert badge["text"] == "✗ не знал · 0д"
+    assert badge["text"] == "✗ не знал"     # 0д у «не знал» не пишем (06.12.2026)
     assert badge["new_interval"] == 1
 
     session = make_session(score_changed=False, prev_score=1, prev_interval=0)
@@ -1711,12 +1711,17 @@ def test_first_badge_is_the_state_before_the_answer():
     word = make_word(score=0, interval=0, next_check_date="2026-12-05")
     badge = build_card(session, word, show_answer=True)["meta"]["score_badge"]
     assert (badge["text"], badge["variant"]) == ("✓ знал · 64д", "success")
+    # «не знал» с ненулевым прежним сроком — число остаётся.
+    s2 = make_session(score_changed=True, prev_score=0, prev_interval=3)
+    b2 = build_card(s2, make_word(score=1, interval=1, next_check_date="2026-12-07"),
+                    show_answer=True)["meta"]["score_badge"]
+    assert b2["text"] == "✗ не знал · 3д"
     assert (badge["new_interval"], badge["new_variant"]) == (0, "danger")
 
     session = make_session(score_changed=True, prev_score=0, prev_interval=0)
     word = make_word(score=1, interval=1, next_check_date="2026-12-06")
     badge = build_card(session, word, show_answer=True)["meta"]["score_badge"]
-    assert (badge["text"], badge["variant"]) == ("✗ не знал · 0д", "danger")
+    assert (badge["text"], badge["variant"]) == ("✗ не знал", "danger")
     assert (badge["new_interval"], badge["new_variant"]) == (1, "success")
 
     # Новое слово: первая — «новое», вторая — результат.
@@ -1779,3 +1784,14 @@ def test_zh_tones_keep_own_characters():
     rows = _zh_tone_rows(ТОНЫ_银行, "银行", limit=1, keep={"银", "行"})["rows"]
     assert all(r["rank"] <= 1 or r["foreign"] in {"银", "行"}
                for r in rows if not r.get("heading"))
+
+
+def test_next_date_has_no_year():
+    """Владелец (06.12.2026): «из даты следующего повтора убрать год»."""
+    session = make_session(score_changed=True, prev_score=0, prev_interval=0)
+    word = make_word(score=1, interval=1, next_check_date="2026-12-07T03:00:00")
+    badge = build_card(session, word, show_answer=True)["meta"]["score_badge"]
+    assert badge["new_next_date"] == "12-07"
+    badge = build_card(make_session(), make_word(score=1, interval=4,
+                       next_check_date="2026-12-10"), show_answer=False)["meta"]["score_badge"]
+    assert badge["next_date"] == "12-10"

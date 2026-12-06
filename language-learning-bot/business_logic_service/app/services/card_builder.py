@@ -864,6 +864,12 @@ def _buttons_after(is_skipped: bool, score_changed: bool, show_skip: bool = True
 
 # ── badge ─────────────────────────────────────────────────────────────────────
 
+def _short_date(d: str) -> str:
+    """«2026-12-07…» → «12-07»: год в плашке лишний (владелец, 06.12.2026:
+    «из даты следующего повтора убрать год»)."""
+    return d[5:10] if d and len(d) >= 10 else (d or "")
+
+
 def _score_badge(score: int, interval: int, next_check_date: str,
                  new_interval: Optional[int] = None, new_next_date: str = "",
                  new_score: int = None) -> Dict[str, Any]:
@@ -873,21 +879,22 @@ def _score_badge(score: int, interval: int, next_check_date: str,
             # просто знал, а сколько дней было раньше»).
             "text": f"✓ знал · {interval}д",
             "variant": "success",
-            "next_date": next_check_date[:10] if next_check_date else "",
+            "next_date": _short_date(next_check_date),
         }
     elif score == 0:
         # После ответа и здесь прежний период (владелец, 05.12.2026: «плашка
-        # предыдущего срока неправильная — показывает новый срок»), и 0 тоже.
-        # До ответа подпись прежняя.
-        после = new_interval is not None
-        badge = {"text": f"✗ не знал · {interval}д" if после else "✗ не знал",
+        # предыдущего срока неправильная — показывает новый срок»), но не 0:
+        # «из первой плашки не знал убрать 0 дней — это и так понятно; если
+        # знал — то оставить» (владелец, 06.12.2026). До ответа — без числа.
+        с_днями = new_interval is not None and interval
+        badge = {"text": f"✗ не знал · {interval}д" if с_днями else "✗ не знал",
                  "variant": "danger", "next_date": ""}
     else:
         badge = {"text": "новое", "variant": "secondary", "next_date": ""}
     # Интервал 0 («снова сегодня») — тоже результат, плашку показываем.
     if new_interval is not None and new_next_date:
         badge["new_interval"] = new_interval
-        badge["new_next_date"] = new_next_date[:10]
+        badge["new_next_date"] = _short_date(new_next_date)
         badge["new_variant"] = (
             "success" if new_score == 1 else
             "danger" if new_score == 0 else
