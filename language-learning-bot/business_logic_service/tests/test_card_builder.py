@@ -235,15 +235,16 @@ class TestScoreBadge:
 
     def test_badge_turns_red_after_wrong_answer_with_zero_interval(self):
         # Слово знали на 16 дней, ответили неверно: интервал 0, снова сегодня.
-        # Обе плашки красные, вторая не пропадает из-за нулевого интервала.
+        # «Было — стало» (владелец, 06.12.2026): первая зелёная «знал · 16д»,
+        # вторая красная и не пропадает из-за нулевого интервала.
         session = make_session(score_changed=False, prev_score=1, prev_interval=16,
                                prev_next_check_date="2026-11-22")
         word = make_word(score=0, interval=0, next_check_date="2026-11-29T03:00:00")
         card = build_card(session, word, show_answer=True)
         badge = card["meta"]["score_badge"]
-        # Первая — прежний срок (16д), вторая — новый (0д).
-        assert badge["text"] == "✗ не знал · 16д"
-        assert badge["variant"] == "danger"
+        # Первая — прежнее состояние (знал, 16д), вторая — новое (0д).
+        assert badge["text"] == "✓ знал · 16д"
+        assert badge["variant"] == "success"
         assert badge["new_interval"] == 0
         assert badge["new_next_date"] == "2026-11-29"
         assert badge["new_variant"] == "danger"
@@ -1692,13 +1693,38 @@ def test_first_badge_shows_zero_previous_days_too():
     session = make_session(score_changed=True, prev_score=0, prev_interval=0)
     word = make_word(score=1, interval=1, next_check_date="2026-12-05")
     badge = build_card(session, word, show_answer=True)["meta"]["score_badge"]
-    assert badge["text"] == "✓ знал · 0д"
+    assert badge["text"] == "✗ не знал · 0д"
     assert badge["new_interval"] == 1
 
     session = make_session(score_changed=False, prev_score=1, prev_interval=0)
     word = make_word(score=0, interval=0, next_check_date="2026-12-05")
     badge = build_card(session, word, show_answer=True)["meta"]["score_badge"]
-    assert badge["text"] == "✗ не знал · 0д"
+    assert badge["text"] == "✓ знал · 0д"
+
+
+def test_first_badge_is_the_state_before_the_answer():
+    """Владелец (06.12.2026): «типа было — стало; цвет — это состояние до
+    ответа (знал или нет), дней — это тоже до ответа, а вторая плашка — это
+    после ответа». Было: 小 знали 64 дня, ответ «не знал» — первая плашка
+    красная «не знал · 64д»; 等 не знали, ответ «знал» — зелёная «знал · 0д»."""
+    session = make_session(score_changed=False, prev_score=1, prev_interval=64)
+    word = make_word(score=0, interval=0, next_check_date="2026-12-05")
+    badge = build_card(session, word, show_answer=True)["meta"]["score_badge"]
+    assert (badge["text"], badge["variant"]) == ("✓ знал · 64д", "success")
+    assert (badge["new_interval"], badge["new_variant"]) == (0, "danger")
+
+    session = make_session(score_changed=True, prev_score=0, prev_interval=0)
+    word = make_word(score=1, interval=1, next_check_date="2026-12-06")
+    badge = build_card(session, word, show_answer=True)["meta"]["score_badge"]
+    assert (badge["text"], badge["variant"]) == ("✗ не знал · 0д", "danger")
+    assert (badge["new_interval"], badge["new_variant"]) == (1, "success")
+
+    # Новое слово: первая — «новое», вторая — результат.
+    session = make_session(score_changed=True, prev_score=-1, prev_interval=0)
+    word = make_word(score=1, interval=1, next_check_date="2026-12-06")
+    badge = build_card(session, word, show_answer=True)["meta"]["score_badge"]
+    assert badge["variant"] == "secondary"
+    assert badge["new_variant"] == "success"
 
 
 # ── ссылки: пустой блок без заголовка, свои иероглифы всегда ───────────────

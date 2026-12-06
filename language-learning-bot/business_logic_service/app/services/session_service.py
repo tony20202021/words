@@ -664,9 +664,10 @@ async def build_bundle(
         # засчитанное знакомым было нечем: слово уходило выученным, а интервал
         # повторения растягивался. Заранее отрисовать её дешевле, чем учить
         # телефон собирать карточки самому.
-        # Прежний период — для первой плашки ответной стороны (см. build_card).
+        # Прежнее состояние — для первой плашки ответной стороны (см. build_card).
         # Из сессии его брать нельзя: там он от слова, отвеченного онлайн.
         ctx["prev_interval"] = (w.get("user_word_data") or {}).get("check_interval", 0)
+        ctx["prev_score"] = (w.get("user_word_data") or {}).get("score", -1)
         known_ctx = dict(ctx)
         known_ctx["word_processed"] = True
         known_ctx["score_changed"] = True
@@ -674,9 +675,9 @@ async def build_bundle(
             "word_id": wid,
             "word_number": w.get("word_number"),
             "card_front": build_card(ctx, w, False),
-            # Ответные стороны рисуем по слову, к которому ответ уже применён.
-            # Иначе плашки показывали состояние до ответа: после «Неверно» —
-            # зелёное «знал · 16д», после «Правильно» — прежние 4д вместо 8.
+            # Ответные стороны рисуем по слову, к которому ответ уже применён:
+            # вторая плашка — новое состояние (после «Правильно» 8д, а не
+            # прежние 4д). Первая — прежнее из prev_score/prev_interval.
             "card_answer": build_card(ctx, _answered(w, 0, settings), True),
             "card_known": build_card(known_ctx, _answered(w, 1, settings), True),
             "sounds": _parse_sound_urls(w),

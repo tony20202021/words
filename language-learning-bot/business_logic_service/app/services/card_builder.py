@@ -177,14 +177,14 @@ def build_card(session: Dict[str, Any], word: Dict[str, Any], show_answer: bool)
             "restart_limit": unknown_limit,
             "result_history": session.get("result_history", []),
             "pending_result": ("know" if session.get("score_changed") else "dont_know") if show_answer else None,
-            # После ответа: первая плашка — его результат («знал»/«не знал») с
-            # ПРЕЖНИМ периодом, вторая — новая дата и новый период. Владелец
-            # (03.12.2026): «должна быть одна со старым периодом повторения,
-            # другая с новым» — после «Знаю» обе показывали 2д. До 6.17 первая
-            # держала прежнее состояние целиком, и после «Неверно» висело
-            # зелёное «знал · 16д»; цвет и надпись — от ответа, число — прежнее.
+            # После ответа: «было — стало». Первая плашка — состояние ДО ответа
+            # целиком (цвет, надпись и дни), вторая — результат ответа: новая
+            # дата и новый период. Владелец (06.12.2026): «цвет — это состояние
+            # до ответа (знал или нет), дней — это тоже до ответа, а вторая
+            # плашка — это после ответа»; было красное «не знал · 64д» у слова,
+            # которое знали 64 дня, и зелёное «знал · 0д» у незнакомого.
             "score_badge": _score_badge(
-                score,
+                session.get("prev_score", score) if show_answer else score,
                 session.get("prev_interval", interval) if show_answer else interval,
                 next_check_date,
                 new_interval=interval if show_answer else None,
