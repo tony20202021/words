@@ -168,7 +168,7 @@ class TestNotices:
         assert notices == []
         badge = card["meta"]["score_badge"]
         assert badge.get("new_interval") == 7
-        assert badge.get("new_next_date") == "06-02"
+        assert badge.get("new_next_date") == "июн-02"
 
     def test_previous_interval_lives_in_the_badge_not_in_a_notice(self):
         """
@@ -230,7 +230,7 @@ class TestScoreBadge:
         badge = card["meta"]["score_badge"]
         assert badge["text"] == "✓ знал · 4д"
         assert badge["new_interval"] == 8
-        assert badge["new_next_date"] == "01-09"
+        assert badge["new_next_date"] == "янв-09"
         assert badge["new_variant"] == "success"
 
     def test_badge_turns_red_after_wrong_answer_with_zero_interval(self):
@@ -246,7 +246,7 @@ class TestScoreBadge:
         assert badge["text"] == "✓ знал · 16д"
         assert badge["variant"] == "success"
         assert badge["new_interval"] == 0
-        assert badge["new_next_date"] == "11-29"
+        assert badge["new_next_date"] == "ноя-29"
         assert badge["new_variant"] == "danger"
 
     def test_badge_shows_old_state_when_was_unknown_before(self):
@@ -1787,11 +1787,12 @@ def test_zh_tones_keep_own_characters():
 
 
 def test_next_date_has_no_year():
-    """Владелец (06.12.2026): «из даты следующего повтора убрать год»."""
+    """Владелец (06.12.2026): «из даты следующего повтора убрать год»;
+    07.12.2026: «сделать в формате дек-12»."""
     session = make_session(score_changed=True, prev_score=0, prev_interval=0)
     word = make_word(score=1, interval=1, next_check_date="2026-12-07T03:00:00")
     badge = build_card(session, word, show_answer=True)["meta"]["score_badge"]
-    assert badge["new_next_date"] == "12-07"
+    assert badge["new_next_date"] == "дек-07"
     badge = build_card(make_session(), make_word(score=1, interval=4,
                        next_check_date="2026-12-10"), show_answer=False)["meta"]["score_badge"]
-    assert badge["next_date"] == "12-10"
+    assert badge["next_date"] == "дек-10"
