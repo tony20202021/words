@@ -554,6 +554,31 @@ def _drop_unstudied(parsed: Dict[str, Any], limit: Optional[int],
     return итог
 
 
+def _own_first(parsed: Dict[str, Any], keep: Optional[set]) -> Dict[str, Any]:
+    """В каждом блоке ссылок — сначала одиночные иероглифы самого слова, потом
+    сочетания по номеру. Владелец (09.12.2026, 企业): «если исходное из многих —
+    то сначала хотелось бы видеть значение каждого отдельного иероглифа, а уже
+    потом все варианты сочетаний с другими». У однослоговой карточки keep пуст,
+    порядок прежний — по номеру."""
+    if not keep:
+        return parsed
+    rows, блок = [], []
+
+    def сбросить():
+        свои = [r for r in блок if _plain(r.get("foreign")) in keep]
+        rows.extend(свои + [r for r in блок if r not in свои])
+        блок.clear()
+
+    for r in parsed.get("rows") or []:
+        if r.get("heading"):
+            сбросить()
+            rows.append(r)
+        else:
+            блок.append(r)
+    сбросить()
+    return {**parsed, "rows": rows}
+
+
 def _plain(html: Optional[str]) -> str:
     return re.sub(r"<[^>]+>", "", html or "").strip()
 
@@ -638,9 +663,9 @@ def _add_after_answer(content: list, word: dict, settings: dict, extra: list,
         # studied проставляем и оставшимся: клиенты читают его отсутствие как
         # «не пройдено» (в андроиде Gson даёт false) и красили бы всё серым.
         все = _extra_rows(refs)
-        parsed = _mark_studied(_drop_unstudied(все, _visible_limit(word, words_studied),
-                                               _own_characters(word)),
-                               words_studied)
+        свои = _own_characters(word)
+        parsed = _mark_studied(_own_first(_drop_unstudied(
+            все, _visible_limit(word, words_studied), свои), свои), words_studied)
         # Блок, от которого после обрезки ничего не осталось, не показываем.
         # Блок, где строк не было и до неё (не разобрался), — показываем текстом.
         if parsed["rows"] or not все["rows"]:

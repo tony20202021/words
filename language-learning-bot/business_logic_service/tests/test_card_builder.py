@@ -1734,7 +1734,7 @@ def test_first_badge_is_the_state_before_the_answer():
 
 # ── ссылки: пустой блок без заголовка, свои иероглифы всегда ───────────────
 
-from app.services.card_builder import _drop_unstudied, _extra_rows, _own_characters  # noqa: E402
+from app.services.card_builder import _drop_unstudied, _extra_rows, _own_characters, _own_first  # noqa: E402
 
 ССЫЛКИ_问题 = ("<b>问</b>: <i>counts: 19</i>\n"
                "<i>[#153]</i>问 [wèn] спрашивать\n"
@@ -1796,3 +1796,42 @@ def test_next_date_has_no_year():
     badge = build_card(make_session(), make_word(score=1, interval=4,
                        next_check_date="2026-12-10"), show_answer=False)["meta"]["score_badge"]
     assert badge["next_date"] == "дек-10"
+
+
+ССЫЛКИ_企业 = ("<b>企</b>: <i>counts: 8</i>\n"
+               "<i>[#2133]</i>企业家 [qǐ yè jiā] предприниматель\n"
+               "<i>[#6047]</i>企 [qǐ] компания, предприятие, фирма\n"
+               "<b>业</b>: <i>counts: 46</i>\n"
+               "<i>[#374]</i>农业 [nóng yè] сельское хозяйство\n"
+               "<i>[#490]</i>工业 [gōng yè] промышленность\n"
+               "<i>[#1868]</i>业 [yè] дело, профессия")
+
+
+def test_own_characters_come_first_in_each_block():
+    """Владелец (09.12.2026, 企业): сначала значение каждого отдельного
+    иероглифа, потом сочетания с другими."""
+    rows = _own_first(_extra_rows(ССЫЛКИ_企业), {"企", "业"})["rows"]
+    порядок = [(r.get("heading", False), _plain_f(r["foreign"])) for r in rows]
+    assert порядок == [(False, "企"), (False, "企业家"), (True, "业"),
+                       (False, "业"), (False, "农业"), (False, "工业")]
+
+
+def test_single_character_card_keeps_number_order():
+    rows = _own_first(_extra_rows(ССЫЛКИ_企业), set())["rows"]
+    assert [_plain_f(r["foreign"]) for r in rows if not r.get("heading")] == \
+        ["企业家", "企", "农业", "工业", "业"]
+
+
+def test_card_of_a_compound_shows_own_characters_first():
+    word = make_word(foreign="企业")
+    word["word_number"] = 93
+    word["references"] = ССЫЛКИ_企业
+    card = build_card(make_session(settings={"show_references": True}), word, show_answer=True)
+    refs = [i for i in card["extra_content"] if i.get("group") == "references" and i["type"] == "extra"][0]
+    plain = [_plain_f(r["foreign"]) for r in refs["rows"] if not r.get("heading")]
+    assert plain[0] == "企" and plain.index("业") < plain.index("农业"), plain
+
+
+def _plain_f(h):
+    import re
+    return re.sub(r"<[^>]+>", "", h or "").strip()
