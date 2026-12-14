@@ -179,6 +179,7 @@ def _collect_distractors(
     correct_tags: Optional[Set[str]] = None,
     unit_count_filter: Optional[int] = None,
     letters_window: Optional[Tuple[int, int]] = None,
+    units_modality: Optional[str] = None,
 ) -> List[Dict]:
     """
     Collect up to n distractors from candidates, preferring those that share
@@ -204,8 +205,13 @@ def _collect_distractors(
         # проверка их пропускает.
         if correct_tags and interchangeable_tags(c) & correct_tags:
             continue
-        if unit_count_filter is not None and _unit_count(text) != unit_count_filter:
-            continue
+        if unit_count_filter is not None:
+            # Звук не посчитать по ссылкам на файлы — слоги считаем по
+            # иероглифам слова (units_modality="foreign").
+            units_text = (_get_text_for_modality(c, units_modality) or ""
+                          if units_modality else text)
+            if _unit_count(units_text) != unit_count_filter:
+                continue
         if letters_window is not None:
             букв, допуск = letters_window
             if abs(_letter_count(text) - букв) > допуск:
@@ -381,9 +387,16 @@ async def generate_quiz_options(
     # алфавитный язык: число слогов не сравнивалось вовсе, а фильтр по буквам
     # пропускал односложные (zi ji — 4 буквы, zhong — 5).
     иероглифика = _is_cjk((word or {}).get("word_foreign") or "") or _is_cjk(correct_text)
-    apply_word_count_filter = (target_modality in ("foreign", "transcription")
+    #
+    # Варианты-звуки тоже: владелец (14.12.2026, 国家 и пять вариантов
+    # «по 1 слову, а в вопросе — из 2»). Односложный звук против двусложного
+    # отличается на слух сразу. Слоги звука считаем по иероглифам слова.
+    apply_word_count_filter = (target_modality in ("foreign", "transcription", "sound")
                                and иероглифика)
-    correct_word_count = _unit_count(correct_text) if apply_word_count_filter else 0
+    units_modality = "foreign" if target_modality == "sound" else None
+    units_text = (_get_text_for_modality(word, "foreign") or ""
+                  if units_modality else correct_text)
+    correct_word_count = _unit_count(units_text) if apply_word_count_filter else 0
     # Для алфавитных языков вместо числа слогов сравниваем число букв.
     apply_letter_filter = (target_modality in ("foreign", "transcription")
                            and not иероглифика)
@@ -428,9 +441,9 @@ async def generate_quiz_options(
 
     # Augment with targeted same-unit-count candidates from backend index.
     # This guarantees same-count distractors even for rare multi-char words.
-    if apply_word_count_filter and target_modality in ("foreign", "transcription"):
+    if apply_word_count_filter:
         unit_resp = await api_client.get_words_by_unit_count(
-            language_id, target_modality, correct_word_count, words_studied,
+            language_id, units_modality or target_modality, correct_word_count, words_studied,
             limit=n_distractors * 4,
         )
         if unit_resp and unit_resp.get("success") and unit_resp.get("result"):
@@ -450,7 +463,8 @@ async def generate_quiz_options(
     # считались достаточными, и человек молча получал меньше кнопок.
     шаги: List[Dict[str, Any]] = []
     if apply_word_count_filter:
-        шаги.append({"unit_count_filter": correct_word_count})
+        шаги.append({"unit_count_filter": correct_word_count,
+                     "units_modality": units_modality})
     if correct_letters:
         шаги.extend({"letters_window": (correct_letters, д)}
                     for д in _letter_windows(correct_letters))

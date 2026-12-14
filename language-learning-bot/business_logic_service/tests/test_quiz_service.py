@@ -596,3 +596,31 @@ async def test_chinese_transcription_options_have_the_same_syllable_count():
             continue
         тексты = [o["target_text"] for o in result["options"]]
         assert all(len(t.split()) == 2 for t in тексты), тексты
+
+
+@pytest.mark.asyncio
+async def test_chinese_sound_options_have_the_same_syllable_count():
+    """
+    Владелец 14.12.2026: 国家 и пять вариантов-звуков, «в вариантах — по 1
+    слову, а в вопросе — из 2». Фильтр по слогам не касался звуков.
+    """
+    def zh(i, f, n):
+        return {"_id": f"w{i}", "word_number": n, "word_foreign": f,
+                "translation": f"перевод{i}", "transcription": f"t{i}",
+                "sounds": json.dumps({"sound_1": f"sounds/{i}.mp3"}),
+                "tags": None, "user_word_data": {}}
+    current = zh(0, "国家", 87)
+    pool = [zh(1, "又", 5), zh(2, "种", 6), zh(3, "着", 7), zh(4, "但", 8),
+            zh(5, "现在", 9), zh(6, "问题", 10), zh(7, "朋友", 11), zh(8, "时候", 12)]
+    settings = {"quiz_options_count": 5, "random_transcription": False, "random_sound": True}
+    session = make_session(words_studied=30, show_mode="foreign", settings=settings)
+    двусложные = {"w0", "w5", "w6", "w7", "w8"}
+    видели_звук = False
+    for _ in range(30):
+        result = await generate_quiz_options(session, current, make_api_client(pool))
+        if result["target_modality"] != "sound":
+            continue
+        видели_звук = True
+        ids = {o["word_id"] for o in result["options"]}
+        assert ids == двусложные, ids
+    assert видели_звук
