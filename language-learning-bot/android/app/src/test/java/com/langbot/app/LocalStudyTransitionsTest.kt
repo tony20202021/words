@@ -39,6 +39,9 @@ class LocalStudyTransitionsTest {
     @Volatile private var serverQuestionId = "w1"
     private var serverSessionTotal = 4
     private var serverSessionPosition = 1
+    // Счётчики сервера впереди истории и его прямой ответ «засчитано ли слово».
+    @Volatile private var serverCountsAhead = 0
+    @Volatile private var serverScored: Boolean? = null
     // Партия, которую сервер отдаёт по запросу; null — запрос партии не обслуживается.
     @Volatile private var freshBundle: List<BundleWord>? = null
     private val bundleGate = CountDownLatch(1)
@@ -82,6 +85,8 @@ class LocalStudyTransitionsTest {
                         meta = card(serverQuestionId).meta.copy(session_pos = serverSessionPosition,
                             session_total = serverSessionTotal, words_for_today = serverSessionTotal,
                             show_session_counter = true,
+                            correct_count = serverCountsAhead,
+                            current_scored = serverScored,
                             session_counter_text = "(в сессии: $serverSessionPosition из $serverSessionTotal)")))))
                 }
                 if (path.endsWith("/bundle") && freshBundle != null) {
@@ -123,6 +128,19 @@ class LocalStudyTransitionsTest {
         open(); tap("Know")
         assertTrue("old question stayed visible while network is blocked", texts().contains("answer-w1"))
         assertEquals(listOf("w1" to "know"), OfflineCache.loadOutbox().map { it.word_id to it.rating })
+    }
+    /**
+     * 14.12.2026: сервер засчитал ответ на 以 четырежды, «правильных» стало на
+     * три больше, чем ответов в истории. По этой разнице телефон счёл
+     * засчитанным следующее слово (时) и выбросил ответ на него — сервер
+     * остался на 时, и занятие откатилось к нему. Прямой ответ сервера
+     * «не засчитано» важнее разницы счётчиков.
+     */
+    @Test fun the_server_saying_not_scored_beats_counters_ahead_of_history() {
+        serverCountsAhead = 3
+        serverScored = false
+        open(); tap("Reveal")
+        assertEquals(listOf("w1" to "dont_know"), OfflineCache.loadOutbox().map { it.word_id to it.rating })
     }
     @Test fun reveal_records_unknown_immediately_without_waiting_for_next() {
         open(); tap("Reveal")

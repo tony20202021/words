@@ -259,6 +259,7 @@ async def rate_word(
     word_id = str(word.get("_id") or word.get("id") or word.get("word_id", ""))
 
     if not session.get("word_processed"):
+        session["word_processed"] = True   # см. know_word: до записи, не после
         max_interval = int(session.get("settings", {}).get("max_check_interval", MAX_INTERVAL_DAYS))
         tz_name, day_start = study_day_settings(session.get("settings"))
         if rating == "know":
@@ -350,6 +351,17 @@ async def know_word(session: Dict[str, Any], api_client) -> Dict[str, Any]:
     session["prev_interval"] = uwd.get("check_interval", 0)
     session["prev_next_check_date"] = uwd.get("next_check_date", "")
 
+    # Занять слово ДО записи в базу. Запись — await, и пока она идёт, тот же
+    # ответ может прийти ещё раз: телефон повторяет запрос, не дождавшись
+    # ответа. 14.12.2026 ответ на 以 пришёл четырежды (два обрыва по
+    # таймауту, затем два одновременных повтора), и все четыре прошли
+    # проверку word_processed: «правильных» стало на три больше, чем ответов
+    # в истории. По этой разнице телефон решил, что следующее слово уже
+    # засчитано, и молча выбросил ответ на него — сессия застряла на нём.
+    session["word_processed"] = True
+    session["score_changed"] = True
+    session["show_answer"] = True
+    session["correct_count"] = session.get("correct_count", 0) + 1
     max_interval = int(session.get("settings", {}).get("max_check_interval", MAX_INTERVAL_DAYS))
     tz_name, day_start = study_day_settings(session.get("settings"))
     success, result = await update_word_score(
@@ -360,10 +372,6 @@ async def know_word(session: Dict[str, Any], api_client) -> Dict[str, Any]:
             word["user_word_data"] = {}
         word["user_word_data"].update(result)
 
-    session["word_processed"] = True
-    session["score_changed"] = True
-    session["show_answer"] = True
-    session["correct_count"] = session.get("correct_count", 0) + 1
     logger.info(f"Word marked as known: {word_id}")
     return session
 
@@ -390,6 +398,10 @@ async def show_answer_word(session: Dict[str, Any], api_client) -> Dict[str, Any
     session["prev_interval"] = uwd.get("check_interval", 0)
     session["prev_next_check_date"] = uwd.get("next_check_date", "")
 
+    # См. know_word: слово занимается до записи, повтор запроса не считается.
+    session["word_processed"] = True
+    session["show_answer"] = True
+    session["incorrect_count"] = session.get("incorrect_count", 0) + 1
     max_interval = int(session.get("settings", {}).get("max_check_interval", MAX_INTERVAL_DAYS))
     tz_name, day_start = study_day_settings(session.get("settings"))
     success, result = await update_word_score(
@@ -400,9 +412,6 @@ async def show_answer_word(session: Dict[str, Any], api_client) -> Dict[str, Any
             word["user_word_data"] = {}
         word["user_word_data"].update(result)
 
-    session["word_processed"] = True
-    session["show_answer"] = True
-    session["incorrect_count"] = session.get("incorrect_count", 0) + 1
     logger.info(f"Word marked as unknown: {word_id}")
     return session
 

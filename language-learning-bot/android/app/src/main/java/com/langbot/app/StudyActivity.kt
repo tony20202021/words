@@ -1316,9 +1316,16 @@ class StudyActivity : AppCompatActivity() {
             // при оценке, а историю ответов пополняет только на переходе к
             // следующему слову. Значит, счётчики впереди истории ровно тогда,
             // когда текущее слово уже посчитано, но ещё не пройдено.
+            //
+            // Догадка по разнице подвела 14.12.2026: ответ на предыдущее слово
+            // сервер засчитал четырежды (повторы запроса), счётчики навсегда
+            // ушли вперёд истории, и КАЖДОЕ следующее слово выглядело
+            // засчитанным. Ответ на него телефон выбрасывал, сервер так и
+            // стоял на нём, и при следующем обращении к серверу занятие
+            // возвращалось назад. Теперь сервер говорит это прямо.
             baseWords = mutableSetOf()
-            val alreadyScored =
-                meta.correct_count + meta.incorrect_count > meta.result_history.size
+            val alreadyScored = meta.current_scored
+                ?: (meta.correct_count + meta.incorrect_count > meta.result_history.size)
             if (alreadyScored && meta.word_id.isNotEmpty()) baseWords.add(meta.word_id)
             // И на диск: экран могут открыть заново уже без связи.
             sessionProgress = sessionProgressOf(card)

@@ -177,6 +177,12 @@ def build_card(session: Dict[str, Any], word: Dict[str, Any], show_answer: bool)
             "restart_limit": unknown_limit,
             "result_history": session.get("result_history", []),
             "pending_result": ("know" if session.get("score_changed") else "dont_know") if show_answer else None,
+            # Засчитано ли текущее слово сервером. Телефон, переходя на свою
+            # партию, по этому решает, записывать ли ответ на слово с экрана.
+            # Раньше он догадывался по разнице счётчиков и истории — и
+            # 14.12.2026 разница от задвоенного ответа на предыдущее слово
+            # выбросила ответ на следующее.
+            "current_scored": bool(session.get("word_processed")),
             # После ответа: «было — стало». Первая плашка — состояние ДО ответа
             # целиком (цвет, надпись и дни), вторая — результат ответа: новая
             # дата и новый период. Владелец (06.12.2026): «цвет — это состояние

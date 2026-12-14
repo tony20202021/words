@@ -148,6 +148,9 @@ data class CardMeta(
     val restart_limit: Int = 0,
     val result_history: List<String> = emptyList(),
     val pending_result: String? = null,
+    // Засчитал ли сервер текущее слово. null — сервер старше 6.33, тогда
+    // догадываемся по разнице счётчиков и истории (см. StudyActivity.renderCard).
+    val current_scored: Boolean? = null,
     val score_badge: ScoreBadge? = null,
     val hint_enabled_types: List<String> = emptyList(),
     val words_studied: Int = 0,

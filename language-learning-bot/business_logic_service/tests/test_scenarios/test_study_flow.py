@@ -553,3 +553,23 @@ async def test_default_max_interval_caps_at_32():
     await know_word(session, api)
 
     assert captured.get("check_interval") == 32
+
+
+@pytest.mark.asyncio
+async def test_a_retried_answer_arriving_twice_at_once_is_counted_once():
+    """
+    14.12.2026: ответ на 以 пришёл четырежды, два повтора — одновременно.
+    Пока шла запись в базу, второй запрос проходил проверку и тоже считался.
+    """
+    import asyncio
+    for отметить in (know_word, show_answer_word):
+        session, api = await new_session()
+
+        async def медленно(*a, **k):
+            await asyncio.sleep(0.01)
+            return {"success": True, "result": None}
+        api.get_user_word_data.side_effect = медленно
+        await asyncio.gather(*(отметить(session, api) for _ in range(4)))
+        assert session["correct_count"] + session["incorrect_count"] == 1, отметить.__name__
+        # Повтор, вернувшийся раньше записи, получает ответ, а не вопрос.
+        assert session["show_answer"]
