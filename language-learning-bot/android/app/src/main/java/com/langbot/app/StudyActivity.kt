@@ -645,8 +645,50 @@ class StudyActivity : AppCompatActivity() {
         if (card == null || !card.show_answer) { loadSession(keep = card); return }
         ++studyGeneration                    // запоздалый ответ сервера экран не трогает
         renderCard(card)
-        flushOutboxInBackground()
+        checkStaleThenFlush()
         setLoading(false)
+    }
+
+    /**
+     * Спросить сервер только об одном — не устарела ли сессия, — и отправить
+     * накопленное. Карточку на экране не трогает.
+     *
+     * Владелец (16.12.2026): «с утра обновил экран несколько раз — должно быть
+     * сообщение, что сессия устарела, его не было». Устаревание видно только в
+     * ответе на запрос сессии, а его не было ни при обновлении карточки ответа
+     * (там сервер не спрашивают нарочно, см. refresh), ни при возврате на
+     * экран, оставленный открытым со вчера.
+     *
+     * Сначала спрашиваем, потом отправляем: так порядок не зависит от того,
+     * освежает ли пачка сессию на сервере.
+     */
+    private fun checkStaleThenFlush() {
+        val generation = studyGeneration
+        lifecycleScope.launch {
+            val stale = runCatching {
+                BLSClient.api.getSession(userId, languageId).body()?.session_stale == true
+            }.getOrDefault(false)
+            if (stale && generation == studyGeneration) showStaleNotice()
+            flushOutboxInBackground()
+        }
+    }
+
+    private var resumedOnce = false
+
+    override fun onResume() {
+        super.onResume()
+        // Первый показ уже спрашивает сессию целиком (loadSession в onCreate).
+        if (resumedOnce && ::userId.isInitialized) checkStaleThenFlush()
+        resumedOnce = true
+    }
+
+    private fun showStaleNotice() {
+        // Плашка сама предлагает начать заново — эти слова и есть ссылка.
+        offlineBannerShown = false
+        showNotice(binding.staleNotice, binding.tvStaleSession, binding.linkRestartStale,
+                   "⏰ Сессия устарела — вы давно не занимались. "
+                   + "Можно продолжить или начать заново.",
+                   phrase = "начать заново")
     }
 
     /** @param keep вопрос на экране: остаётся, если сервер стоит на том же слове (см. refresh). */
@@ -1260,12 +1302,7 @@ class StudyActivity : AppCompatActivity() {
         if (resp == null) { showError("Нет ответа от сервера"); return }
         sessionId = resp.session_id
         if (resp.session_stale) {
-            // Плашка сама предлагает начать заново — эти слова и есть ссылка.
-            offlineBannerShown = false
-            showNotice(binding.staleNotice, binding.tvStaleSession, binding.linkRestartStale,
-                       "⏰ Сессия устарела — вы давно не занимались. "
-                       + "Можно продолжить или начать заново.",
-                       phrase = "начать заново")
+            showStaleNotice()
         } else {
             offlineBannerShown = false
             binding.staleNotice.visibility = View.GONE

@@ -42,6 +42,7 @@ class LocalStudyTransitionsTest {
     // Счётчики сервера впереди истории и его прямой ответ «засчитано ли слово».
     @Volatile private var serverCountsAhead = 0
     @Volatile private var serverScored: Boolean? = null
+    @Volatile private var serverStale = false
     // Партия, которую сервер отдаёт по запросу; null — запрос партии не обслуживается.
     @Volatile private var freshBundle: List<BundleWord>? = null
     private val bundleGate = CountDownLatch(1)
@@ -81,7 +82,7 @@ class LocalStudyTransitionsTest {
                 }
                 if (path.contains("/session/") && request.method == "GET") {
                     if (failSession) return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START)
-                    return MockResponse().setBody(gson.toJson(SessionResponse(session_id = "sid", card = card(serverQuestionId).copy(pick_options = shownQuiz,
+                    return MockResponse().setBody(gson.toJson(SessionResponse(session_id = "sid", session_stale = serverStale, card = card(serverQuestionId).copy(pick_options = shownQuiz,
                         meta = card(serverQuestionId).meta.copy(session_pos = serverSessionPosition,
                             session_total = serverSessionTotal, words_for_today = serverSessionTotal,
                             show_session_counter = true,
@@ -142,6 +143,33 @@ class LocalStudyTransitionsTest {
         open(); tap("Reveal")
         assertEquals(listOf("w1" to "dont_know"), OfflineCache.loadOutbox().map { it.word_id to it.rating })
     }
+    private fun staleShown(): Boolean {
+        val notice = activity!!.findViewById<android.view.View>(R.id.staleNotice)
+        val text = activity!!.findViewById<android.widget.TextView>(R.id.tvStaleSession).text.toString()
+        return notice.visibility == android.view.View.VISIBLE && text.contains("устарела")
+    }
+
+    /**
+     * Владелец 16.12.2026: на экране со вчера висел ответ, обновление его не
+     * спрашивало сервер — и плашки «сессия устарела» не было.
+     */
+    @Test fun refreshing_an_answer_card_still_tells_that_the_session_is_stale() {
+        open(); tap("Know")
+        assertTrue(texts().contains("answer-w1"))
+        serverStale = true
+        activity!!.refreshForTest()
+        Screenshots.pumpUntil("stale notice") { staleShown() }
+        assertTrue("обновление ушло с ответа", texts().contains("answer-w1"))
+    }
+
+    @Test fun coming_back_to_the_screen_tells_that_the_session_is_stale() {
+        open()
+        serverStale = true
+        controller!!.pause().stop().restart().start().resume()
+        Screenshots.pumpUntil("stale notice") { staleShown() }
+        assertTrue(texts().contains("question-w1"))
+    }
+
     @Test fun reveal_records_unknown_immediately_without_waiting_for_next() {
         open(); tap("Reveal")
         assertTrue(texts().contains("answer-w1"))

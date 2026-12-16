@@ -99,8 +99,8 @@ def setup_parser():
 # сервис, и его тесты «проходили», не существуя, шесть недель. Число поднимать
 # осознанно, вместе с новыми тестами.
 EXPECTED_MIN = {
-    "bls": 519, "telegram": 261, "web": 219, "backend": 199, "common": 211,
-    "hebrew": 73, "android": 340, "tts": 24, "eng": 34, "reading": 75,
+    "bls": 520, "telegram": 261, "web": 219, "backend": 199, "common": 211,
+    "hebrew": 73, "android": 342, "tts": 24, "eng": 34, "reading": 75,
 }
 
 

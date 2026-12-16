@@ -371,6 +371,26 @@ async def test_advance_stops_at_the_first_unanswered_word():
 
 
 @pytest.mark.asyncio
+async def test_a_batch_does_not_make_a_stale_session_fresh():
+    """
+    Владелец 16.12.2026: утром не было плашки «сессия устарела». Телефон
+    отправляет накопленное до запроса сессии, а пачка ставила отметку
+    активности — и вчерашняя сессия переставала считаться устаревшей.
+    """
+    from datetime import datetime, timedelta
+    from app.services import session_service as ss
+
+    api = make_mock_api(words=[make_word(i) for i in range(1, 4)], settings={"random_pick_mode": False})
+    session = await ss.start_session("u_stale", "lang1", api)
+    session["last_activity_at"] = (datetime.utcnow() - timedelta(days=1)).isoformat()
+    assert ss.is_session_expired(session)
+    await ss.apply_results_batch("u_stale", "lang1", [
+        {"event_id": "st1", "word_id": "word-1", "rating": "know", "ts": "2026-12-16T05:00:00"},
+    ], api)
+    assert ss.is_session_expired(session), "пачка освежила устаревшую сессию"
+
+
+@pytest.mark.asyncio
 async def test_batch_without_an_active_session_is_harmless():
     """Пачка может прийти, когда сессии уже нет — это не повод падать."""
     from app.services import session_service as ss

@@ -766,6 +766,7 @@ def _advance_session_past(user_id: str, language_id: str,
     session = get_session(user_id, language_id)
     if session is None:
         return
+    was_expired = is_session_expired(session)
     # Оценки считаются по реально пройденным на телефоне словам, а не
     # только по текущей серверной партии (она может быть гораздо короче).
     # Индекс истории позволяет исправить ранее подтверждённую оценку.
@@ -810,7 +811,13 @@ def _advance_session_past(user_id: str, language_id: str,
     # _advance считает шаги серверного курсора. Офлайн мог пройти больше:
     # за границей этой партии или в другом порядке. Считаем новые результаты.
     session["total_words_processed"] = before_total + len(history) - before_history
-    touch_session(session)
+    # Устаревшую сессию пачка не освежает. Владелец (16.12.2026): «должно
+    # быть сообщение, что сессия устарела, — его не было». Телефон отправляет
+    # накопленное ДО того, как спросить сессию, и отметка активности
+    # переставляла её в сегодня: вчерашний круг молча продолжался. Решать,
+    # продолжить его или начать заново, должен человек, по плашке.
+    if not was_expired:
+        touch_session(session)
     if moved:
         logger.info(f"Session advanced past {moved} offline result(s): "
                     f"user={user_id} lang={language_id} index={session.get('current_index')}")
